@@ -12,6 +12,10 @@
 //   DELETE /api/systems/:number
 //   POST   /api/systems/:number/relogin   התחברות מחדש לימות עם הסיסמה השמורה -> {system}
 //   POST   /api/systems/:number/used      סימון המערכת האחרונה שבשימוש
+//   POST   /api/systems/add           {number, password, name?}  התחברות לימות ושמירה -> {system}
+//   POST   /api/systems/:number/password  {password}  בדיקה מול ימות ועדכון הסיסמה -> {system}
+//   POST   /api/systems/:number/name      {name}
+//   POST   /api/profile               {displayName}
 //
 // הזדהות: כותרת Authorization: Bearer <session>
 
@@ -109,6 +113,14 @@ async function yemotLogin(env, number, password) {
     const data = await res.json().catch(() => ({}));
     if (data.responseStatus === 'OK' && data.token) return { token: data.token };
     return { error: data.message || 'ההתחברות לימות נכשלה' };
+}
+
+async function yemotSystemName(env, token) {
+    try {
+        const res = await fetch(`${env.YEMOT_API || YEMOT_API}/GetCustomerData?token=${encodeURIComponent(token)}`);
+        const d = await res.json();
+        return d.responseStatus === 'OK' ? String(d.name || '').slice(0, 120) : '';
+    } catch (e) { return ''; }
 }
 
 export async function handleApi(request, env, path) {
@@ -220,6 +232,35 @@ export async function handleApi(request, env, path) {
         return json({ ok: true, account: publicAccount(acc), systems: await listSystems(env, acc.id) });
     }
 
+    if (path === '/api/profile' && method === 'POST') {
+        const displayName = str((await readBody(request)).displayName, 80);
+        await env.DB.prepare('UPDATE ytm_accounts SET display_name = ? WHERE id = ?').bind(displayName, acc.id).run();
+        return json({ ok: true, account: publicAccount({ ...acc, display_name: displayName }) });
+    }
+
+    // הוספת מערכת מתוך ניהול החשבון: מתחברים לימות עם הסיסמה, ושומרים סיסמה + טוקן
+    if (path === '/api/systems/add' && method === 'POST') {
+        const b = await readBody(request);
+        const number = str(b.number, 30);
+        const password = typeof b.password === 'string' ? b.password.slice(0, 200) : '';
+        if (!number || !password) return fail('יש למלא מספר מערכת וסיסמה');
+        const count = await env.DB.prepare('SELECT COUNT(*) AS c FROM ytm_systems WHERE account_id = ?').bind(acc.id).first();
+        if (count.c >= 200) return fail('הגעת למספר המערכות המרבי בחשבון');
+        const r = await yemotLogin(env, number, password);
+        if (r.error) return fail('ההתחברות למערכת נכשלה: ' + r.error, 422);
+        let name = str(b.name, 120);
+        if (!name) name = await yemotSystemName(env, r.token);
+        await env.DB.prepare(
+            `INSERT INTO ytm_systems (account_id, system_number, name, password, token, token_status, sort_order)
+             VALUES (?1, ?2, ?3, ?4, ?5, 'ok', ?6)
+             ON CONFLICT (account_id, system_number) DO UPDATE SET
+                name = CASE WHEN ?3 != '' THEN ?3 ELSE name END,
+                password = ?4, token = ?5, token_status = 'ok', updated_at = datetime('now')`
+        ).bind(acc.id, number, name, password, r.token, count.c).run();
+        const row = await env.DB.prepare('SELECT * FROM ytm_systems WHERE account_id = ? AND system_number = ?').bind(acc.id, number).first();
+        return json({ ok: true, system: publicSystem(row) });
+    }
+
     if (path === '/api/systems' && method === 'PUT') {
         const b = await readBody(request);
         const number = str(b.number, 30);
@@ -243,7 +284,7 @@ export async function handleApi(request, env, path) {
         return json({ ok: true, system: publicSystem(row) });
     }
 
-    const m = path.match(/^\/api\/systems\/([^/]+)(?:\/(relogin|used|expired))?$/);
+    const m = path.match(/^\/api\/systems\/([^/]+)(?:\/(relogin|used|expired|password|name))?$/);
     if (m) {
         const number = decodeURIComponent(m[1]);
         const action = m[2];
@@ -261,6 +302,20 @@ export async function handleApi(request, env, path) {
         if (action === 'expired' && method === 'POST') {
             await env.DB.prepare(`UPDATE ytm_systems SET token_status = 'expired', updated_at = datetime('now') WHERE id = ?`).bind(row.id).run();
             return json({ ok: true });
+        }
+        if (action === 'name' && method === 'POST') {
+            const name = str((await readBody(request)).name, 120);
+            await env.DB.prepare(`UPDATE ytm_systems SET name = ?, updated_at = datetime('now') WHERE id = ?`).bind(name, row.id).run();
+            return json({ ok: true, system: publicSystem({ ...row, name }) });
+        }
+        if (action === 'password' && method === 'POST') {
+            const password = (await readBody(request)).password;
+            if (typeof password !== 'string' || !password) return fail('יש להזין סיסמה');
+            const r = await yemotLogin(env, row.system_number, password.slice(0, 200));
+            if (r.error) return fail('הסיסמה לא התקבלה בימות: ' + r.error, 422);
+            await env.DB.prepare(`UPDATE ytm_systems SET password = ?, token = ?, token_status = 'ok', updated_at = datetime('now') WHERE id = ?`)
+                .bind(password.slice(0, 200), r.token, row.id).run();
+            return json({ ok: true, system: publicSystem({ ...row, password, token: r.token, token_status: 'ok' }) });
         }
         if (action === 'relogin' && method === 'POST') {
             if (!row.password) return fail('לא נשמרה סיסמה למערכת זו', 409);

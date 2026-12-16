@@ -20,13 +20,23 @@ let currentUserToken = null;
 // משתני סשן גלובליים
 window.isSessionExpired = false;
 
-window.triggerSessionExpired = function() {
+window.triggerSessionExpired = async function() {
     if (window.isSessionExpired) return;
     window.isSessionExpired = true;
     
     // עצירת מאזינים
     if (window.listenersInterval) {
         clearInterval(window.listenersInterval);
+    }
+    
+    // מחובר לחשבון ויש סיסמה שמורה - מתחברים מחדש ברקע וממשיכים בלי לעצור את המשתמש
+    if (window.accountsAutoRelogin) {
+        const fresh = await window.accountsAutoRelogin(currentUserToken);
+        if (fresh) {
+            currentUserToken = fresh;
+            window.isSessionExpired = false;
+            return;
+        }
     }
     
     const modal = document.getElementById('session-expired-modal');

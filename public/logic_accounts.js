@@ -125,7 +125,9 @@
 
         if (server) {
             try {
-                const r = await api('systems', 'PUT', { number: id, name, token, password: password || undefined });
+                // שם שהמשתמש קבע בניהול החשבון לא נדרס בשם מימות
+                const known = server.systems.find(s => s.number === id);
+                const r = await api('systems', 'PUT', { number: id, name: known && known.name ? undefined : name, token, password: password || undefined });
                 upsertServerCache(r.system);
             } catch (e) {
                 console.warn('שמירת המערכת בחשבון נכשלה', e);
@@ -155,21 +157,47 @@
     };
 
     // טוקן לא תקף: אם יש סיסמה שמורה בשרת - מתחברים מחדש אוטומטית. מחזיר טוקן חדש או null
-    const reloginTried = new Set();
+    const reloginAt = new Map(); // מונע לולאה: ניסיון אחד לכל מערכת בדקה
     window.accountsTryRelogin = async function (token) {
-        if (!server || !token || reloginTried.has(token)) return null;
-        reloginTried.add(token);
+        if (!server || !token) return null;
         const sys = server.systems.find(s => s.token === token);
         if (!sys || !sys.hasPassword) return null;
+        const last = reloginAt.get(sys.number) || 0;
+        if (Date.now() - last < 60000) return null;
+        reloginAt.set(sys.number, Date.now());
         try {
             const r = await api('systems/' + encodeURIComponent(sys.number) + '/relogin', 'POST');
             upsertServerCache(r.system);
-            reloginTried.add(r.system.token);
             store.set(sessionStorage, SS_ACTIVE, r.system.token);
             return r.system.token;
         } catch (e) {
             return null;
         }
+    };
+
+    // החיבור פג באמצע העבודה: מחליפים את הטוקן בכל הדף בלי טעינה מחדש
+    function applyToken(fresh) {
+        store.set(sessionStorage, SS_ACTIVE, fresh);
+        try { currentUserToken = fresh; } catch (e) { /* ignore */ } // eslint-disable-line no-undef
+        window.isSessionExpired = false;
+        const modal = document.getElementById('session-expired-modal');
+        if (modal) modal.style.display = 'none';
+        const disp = document.getElementById('current-token-display');
+        if (disp) disp.value = fresh;
+        if (typeof FM_CONFIG !== 'undefined') {
+            FM_CONFIG.token = fresh;
+            if (typeof loadDirectory === 'function') loadDirectory(FM_CONFIG.currentPath || '/');
+        }
+        if (typeof startPolling === 'function') startPolling();
+        renderSwitcher();
+    }
+
+    window.accountsAutoRelogin = async function (token) {
+        const fresh = await window.accountsTryRelogin(token);
+        if (!fresh) return null;
+        applyToken(fresh);
+        if (window.fmToast) window.fmToast('החיבור למערכת חודש אוטומטית', 'info');
+        return fresh;
     };
 
     // טוקן לא תקף - המערכת נשארת ברשימה כ"דורשת התחברות"
@@ -400,7 +428,7 @@
                 <button class="acc-add" type="button"><i class="fas fa-plus"></i> הוסף מערכת</button>
                 <div class="acc-menu-foot">
                     ${server
-                        ? `${server.account.googleEmail ? '' : '<button type="button" class="acc-link" data-act="google"><i class="fab fa-google"></i> קשר חשבון Google</button>'}
+                        ? `<button type="button" class="acc-link" data-act="manage"><i class="fas fa-gear"></i> ניהול חשבון ומערכות${missingPw() ? `<span class="acc-warn-badge" title="מערכות בלי סיסמה שמורה">${missingPw()}</span>` : ''}</button>
                            <button type="button" class="acc-link danger" data-act="signout"><i class="fas fa-right-from-bracket"></i> התנתק מהחשבון</button>`
                         : `<button type="button" class="acc-link" data-act="cloud"><i class="fas fa-cloud-arrow-up"></i> שמירה בחשבון - גישה מכל מכשיר</button>`}
                 </div>
@@ -416,8 +444,11 @@
             if (b.dataset.act === 'signout') window.accountsLogoutCurrent();
             if (b.dataset.act === 'cloud') { store.del(localStorage, LOCAL_MODE_KEY); store.set(sessionStorage, 'ytm_show_gate', '1'); location.reload(); }
             if (b.dataset.act === 'google') linkGoogle();
+            if (b.dataset.act === 'manage') openManager();
         });
     }
+
+    function missingPw() { return server ? server.systems.filter(s => !s.hasPassword).length : 0; }
 
     function openMenu() {
         const m = document.querySelector('#accSwitcher .acc-menu');
@@ -470,7 +501,7 @@
         return true;
     }
 
-    function linkGoogle() {
+    function linkGoogle(onLinked) {
         const overlay = document.createElement('div');
         overlay.className = 'modal-overlay';
         overlay.style.display = 'flex';
@@ -484,6 +515,7 @@
                 server.account = r.account;
                 overlay.remove();
                 renderSwitcher();
+                if (onLinked) onLinked();
             } catch (e) { overlay.querySelector('.gate-msg').textContent = e.message; }
         });
     }
@@ -673,5 +705,254 @@
         }
     };
 
-    window.accounts = { all, current, switchTo, addAccount, removeAccount, renderSwitcher, reloginCurrent, isServer };
+    // ---------- ניהול חשבון ----------
+    function openManager() {
+        if (!server) return;
+        let ov = document.getElementById('accManager');
+        if (ov) ov.remove();
+        ov = document.createElement('div');
+        ov.id = 'accManager';
+        ov.className = 'modal-overlay acc-manager';
+        ov.style.display = 'flex';
+        document.body.appendChild(ov);
+        const close = () => { ov.remove(); document.removeEventListener('keydown', onKey); renderSwitcher(); };
+        const onKey = e => { if (e.key === 'Escape' && !ov.querySelector('.am-editing')) close(); };
+        document.addEventListener('keydown', onKey);
+        ov.addEventListener('click', e => { if (e.target === ov) close(); });
+
+        function msg(text, type) {
+            const m = ov.querySelector('.am-msg');
+            m.className = 'am-msg ' + (type || '');
+            m.textContent = text || '';
+        }
+        async function act(btn, fn) {
+            const old = btn.innerHTML;
+            btn.disabled = true;
+            btn.innerHTML = '<i class="fas fa-circle-notch fa-spin"></i>';
+            try { await fn(); }
+            catch (e) { msg(e.message, 'error'); }
+            finally { if (btn.isConnected) { btn.disabled = false; btn.innerHTML = old; } }
+        }
+
+        function render() {
+            const a = server.account;
+            const cur = current();
+            const missing = missingPw();
+            ov.innerHTML = `
+            <div class="modal-box am-box" role="dialog" aria-label="ניהול חשבון">
+                <div class="modal-header">
+                    <h3><i class="fas fa-user-gear"></i> ניהול חשבון</h3>
+                    <button class="modal-close-btn am-close" type="button" title="סגור"><i class="fas fa-times"></i></button>
+                </div>
+                <div class="modal-body am-body">
+                    <div class="am-msg"></div>
+
+                    <section class="am-section">
+                        <div class="am-section-head"><h4><i class="fas fa-building"></i> המערכות שלי <span class="am-count">${server.systems.length}</span></h4></div>
+                        ${missing ? `<div class="am-alert"><i class="fas fa-triangle-exclamation"></i><span>ל-${missing} מערכות לא שמורה סיסמה, ולכן כשהחיבור שלהן פג אי אפשר לחדש אותו אוטומטית. הוסף להן סיסמה כאן למטה.</span></div>` : ''}
+                        <div class="am-systems">
+                            ${server.systems.map(s => `
+                            <div class="am-sys ${s.hasPassword ? '' : 'nopw'} ${cur && cur.id === s.number ? 'active' : ''}" data-n="${esc(s.number)}">
+                                <div class="am-sys-main">
+                                    <div class="am-sys-name">${esc(s.name || s.number)} ${cur && cur.id === s.number ? '<span class="am-tag cur">פעילה</span>' : ''}</div>
+                                    <div class="am-sys-sub">
+                                        <span class="am-num">${esc(s.number)}</span>
+                                        <span class="am-tag ${s.tokenStatus === 'expired' ? 'bad' : 'ok'}">${s.tokenStatus === 'expired' ? 'החיבור פג' : 'מחוברת'}</span>
+                                        <span class="am-tag ${s.hasPassword ? 'ok' : 'warn'}">${s.hasPassword ? '<i class="fas fa-key"></i> סיסמה שמורה' : 'אין סיסמה שמורה'}</span>
+                                    </div>
+                                </div>
+                                <div class="am-sys-actions">
+                                    ${cur && cur.id === s.number ? '' : `<button type="button" class="am-btn" data-a="switch" title="עבור למערכת"><i class="fas fa-right-to-bracket"></i><span>כניסה</span></button>`}
+                                    <button type="button" class="am-btn ${s.hasPassword ? '' : 'primary'}" data-a="password" title="${s.hasPassword ? 'עדכון סיסמה' : 'הוספת סיסמה'}"><i class="fas fa-key"></i><span>${s.hasPassword ? 'סיסמה' : 'הוסף סיסמה'}</span></button>
+                                    ${s.hasPassword ? `<button type="button" class="am-btn" data-a="relogin" title="חידוש החיבור עכשיו"><i class="fas fa-rotate"></i><span>חדש חיבור</span></button>` : ''}
+                                    <button type="button" class="am-btn" data-a="rename" title="שינוי שם"><i class="fas fa-pen"></i><span>שם</span></button>
+                                    <button type="button" class="am-btn danger" data-a="delete" title="הסרה מהחשבון"><i class="fas fa-trash"></i></button>
+                                </div>
+                                <form class="am-inline" hidden></form>
+                            </div>`).join('') || '<div class="acc-empty">אין עדיין מערכות בחשבון</div>'}
+                        </div>
+                        <form class="am-add" autocomplete="off">
+                            <div class="am-add-title"><i class="fas fa-plus"></i> הוספת מערכת</div>
+                            <div class="am-add-row">
+                                <input class="simple-input" name="number" inputmode="numeric" placeholder="מספר מערכת" required>
+                                <input class="simple-input" name="password" type="password" placeholder="סיסמה" autocomplete="new-password" required>
+                                <input class="simple-input" name="name" placeholder="שם (לא חובה)">
+                                <button class="submit-btn am-add-btn" type="submit"><i class="fas fa-plus"></i> הוסף</button>
+                            </div>
+                            <div class="am-hint">הסיסמה נבדקת מול ימות ונשמרת בחשבון, כדי לחדש את החיבור אוטומטית כשהוא פג. מערכת עם אימות דו-שלבי - הוסף דרך "הוסף מערכת" בתפריט.</div>
+                        </form>
+                    </section>
+
+                    <section class="am-section">
+                        <div class="am-section-head"><h4><i class="fas fa-id-card"></i> פרטי החשבון</h4></div>
+                        <div class="am-field"><label>שם משתמש</label><div class="am-value">${esc(a.username)}</div></div>
+                        <form class="am-field am-profile"><label>שם להצגה</label>
+                            <div class="am-row"><input class="simple-input" name="displayName" value="${esc(a.displayName || '')}" placeholder="שם להצגה"><button class="am-btn" type="submit"><i class="fas fa-check"></i><span>שמור</span></button></div>
+                        </form>
+                        <div class="am-field"><label>Google</label>
+                            <div class="am-row">${a.googleEmail
+                                ? `<div class="am-value"><i class="fab fa-google"></i> ${esc(a.googleEmail)}</div><button type="button" class="am-btn" data-acc="unlink"><span>נתק</span></button>`
+                                : `<div class="am-value muted">לא מקושר</div><button type="button" class="am-btn" data-acc="link"><i class="fab fa-google"></i><span>קשר חשבון Google</span></button>`}</div>
+                        </div>
+                        <form class="am-field am-pass"><label>${a.hasPassword ? 'שינוי סיסמת החשבון' : 'הגדרת סיסמה לחשבון'}</label>
+                            ${a.hasPassword ? '' : '<div class="am-hint">כרגע נכנסים לחשבון רק עם Google. סיסמה מאפשרת להיכנס גם עם שם המשתמש.</div>'}
+                            <div class="am-row">
+                                ${a.hasPassword ? '<input class="simple-input" type="password" name="current" placeholder="סיסמה נוכחית" autocomplete="current-password" required>' : ''}
+                                <input class="simple-input" type="password" name="password" placeholder="סיסמה חדשה" autocomplete="new-password" minlength="4" required>
+                                <button class="am-btn" type="submit"><i class="fas fa-check"></i><span>שמור</span></button>
+                            </div>
+                        </form>
+                        <div class="am-foot">
+                            <button type="button" class="am-btn danger" data-acc="signout"><i class="fas fa-right-from-bracket"></i><span>התנתק מהחשבון</span></button>
+                        </div>
+                    </section>
+                </div>
+            </div>`;
+            bind();
+        }
+
+        function sysRow(btn) { return btn.closest('.am-sys'); }
+
+        function inlineForm(row, kind) {
+            ov.querySelectorAll('.am-inline').forEach(f => { f.hidden = true; f.innerHTML = ''; f.classList.remove('am-editing'); });
+            const n = row.dataset.n;
+            const s = server.systems.find(x => x.number === n);
+            const f = row.querySelector('.am-inline');
+            f.hidden = false;
+            f.classList.add('am-editing');
+            f.innerHTML = kind === 'password'
+                ? `<input class="simple-input" type="password" name="v" placeholder="סיסמת המערכת ${esc(n)}" autocomplete="new-password" required>
+                   <button class="am-btn primary" type="submit"><i class="fas fa-check"></i><span>שמור</span></button>
+                   <button class="am-btn" type="button" data-cancel><span>ביטול</span></button>`
+                : `<input class="simple-input" name="v" value="${esc(s.name || '')}" placeholder="שם המערכת">
+                   <button class="am-btn primary" type="submit"><i class="fas fa-check"></i><span>שמור</span></button>
+                   <button class="am-btn" type="button" data-cancel><span>ביטול</span></button>`;
+            f.querySelector('[data-cancel]').onclick = () => { f.hidden = true; f.innerHTML = ''; f.classList.remove('am-editing'); };
+            f.onsubmit = e => {
+                e.preventDefault();
+                const v = f.v.value;
+                act(f.querySelector('[type=submit]'), async () => {
+                    const r = await api('systems/' + encodeURIComponent(n) + '/' + (kind === 'password' ? 'password' : 'name'), 'POST', kind === 'password' ? { password: v } : { name: v });
+                    upsertServerCache(r.system);
+                    afterTokenChange(r.system);
+                    render();
+                    msg(kind === 'password' ? 'הסיסמה נבדקה מול ימות ונשמרה' : 'השם עודכן', 'success');
+                });
+            };
+            setTimeout(() => f.v.focus(), 30);
+        }
+
+        // אם הטוקן של המערכת המוצגת התחדש - מעדכנים את הדף
+        function afterTokenChange(sys) {
+            const disp = document.getElementById('current-token-display');
+            if (!disp || store.get(localStorage, LAST_SYSTEM_KEY) !== sys.number || disp.value === sys.token) return;
+            if (!disp.value || document.getElementById('dashboard-screen').style.display === 'none') {
+                setActive(fromServer(sys));
+                location.reload();
+                return;
+            }
+            applyToken(sys.token);
+        }
+
+        function bind() {
+            ov.querySelector('.am-close').onclick = close;
+            ov.querySelectorAll('.am-sys [data-a]').forEach(b => b.onclick = () => {
+                const row = sysRow(b);
+                const n = row.dataset.n;
+                const a = b.dataset.a;
+                if (a === 'password' || a === 'rename') return inlineForm(row, a);
+                if (a === 'switch') { close(); return switchTo(n); }
+                if (a === 'delete') {
+                    const s = server.systems.find(x => x.number === n);
+                    if (!confirm(`להסיר את המערכת ${s.name ? s.name + ' (' + n + ')' : n} מהחשבון?\nהסיסמה והטוקן שלה יימחקו.`)) return;
+                    return act(b, async () => {
+                        await api('systems/' + encodeURIComponent(n), 'DELETE');
+                        const wasCur = current() && current().id === n;
+                        server.systems = server.systems.filter(x => x.number !== n);
+                        if (wasCur) {
+                            store.del(sessionStorage, SS_ACTIVE);
+                            store.del(localStorage, LAST_SYSTEM_KEY);
+                            const next = all().find(x => x.token);
+                            if (next) setActive(next);
+                            location.reload();
+                            return;
+                        }
+                        render();
+                        msg('המערכת הוסרה', 'success');
+                    });
+                }
+                if (a === 'relogin') {
+                    return act(b, async () => {
+                        reloginAt.delete(n);
+                        const r = await api('systems/' + encodeURIComponent(n) + '/relogin', 'POST');
+                        upsertServerCache(r.system);
+                        afterTokenChange(r.system);
+                        render();
+                        msg('החיבור חודש בהצלחה', 'success');
+                    });
+                }
+            });
+
+            const add = ov.querySelector('.am-add');
+            add.onsubmit = e => {
+                e.preventDefault();
+                const body = { number: add.number.value.trim(), password: add.password.value, name: add.name.value.trim() };
+                act(add.querySelector('.am-add-btn'), async () => {
+                    const r = await api('systems/add', 'POST', body);
+                    const isNew = !server.systems.some(x => x.number === r.system.number);
+                    upsertServerCache(r.system);
+                    // אין מערכת פעילה - נכנסים ישר למערכת שנוספה
+                    if (!document.getElementById('current-token-display').value) {
+                        setActive(fromServer(r.system));
+                        location.reload();
+                        return;
+                    }
+                    render();
+                    msg(isNew ? 'המערכת נוספה לחשבון' : 'פרטי המערכת עודכנו', 'success');
+                });
+            };
+
+            const prof = ov.querySelector('.am-profile');
+            prof.onsubmit = e => {
+                e.preventDefault();
+                act(prof.querySelector('button'), async () => {
+                    const r = await api('profile', 'POST', { displayName: prof.displayName.value.trim() });
+                    server.account = r.account;
+                    render();
+                    msg('השם עודכן', 'success');
+                });
+            };
+
+            const pass = ov.querySelector('.am-pass');
+            pass.onsubmit = e => {
+                e.preventDefault();
+                act(pass.querySelector('button'), async () => {
+                    await api('password', 'POST', { password: pass.password.value, current: pass.current ? pass.current.value : undefined });
+                    server.account.hasPassword = true;
+                    render();
+                    msg('סיסמת החשבון נשמרה', 'success');
+                });
+            };
+
+            ov.querySelectorAll('[data-acc]').forEach(b => b.onclick = () => {
+                const a = b.dataset.acc;
+                if (a === 'signout') { return window.accountsLogoutCurrent(); }
+                if (a === 'link') return linkGoogle(() => { render(); msg('חשבון Google קושר', 'success'); });
+                if (a === 'unlink') {
+                    if (!confirm('לנתק את חשבון Google מהחשבון?')) return;
+                    return act(b, async () => {
+                        await api('google/unlink', 'POST');
+                        server.account.googleEmail = null;
+                        render();
+                        msg('חשבון Google נותק', 'success');
+                    });
+                }
+            });
+        }
+
+        render();
+        if (missingPw()) setTimeout(() => { const f = ov.querySelector('.am-sys.nopw'); if (f) f.scrollIntoView({ block: 'nearest' }); }, 50);
+    }
+
+    window.accounts = { openManager, all, current, switchTo, addAccount, removeAccount, renderSwitcher, reloginCurrent, isServer };
 })();
