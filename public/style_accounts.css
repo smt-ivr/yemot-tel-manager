@@ -62,3 +62,45 @@
 }
 .acc-back-btn:hover { background: #f1f5f9; }
 .login-wrapper.adding-account .acc-back-btn { display: flex; align-items: center; justify-content: center; gap: 8px; }
+
+/* ===== חשבון בשרת ===== */
+.acc-menu-head { display: flex; align-items: center; gap: 10px; padding: 8px 8px 10px; border-bottom: 1px solid #e2e8f0; margin-bottom: 4px; }
+.acc-menu-head span { display: flex; flex-direction: column; min-width: 0; }
+.acc-menu-head b { font-size: 0.9rem; color: #0f172a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.acc-menu-head small { font-size: 0.72rem; color: #64748b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.acc-cloud { width: 30px; height: 30px; border-radius: 50%; background: #dbeafe; color: #2563eb; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.acc-cloud.local { background: #f1f5f9; color: #64748b; }
+.acc-empty { padding: 14px 8px; text-align: center; color: #94a3b8; font-size: 0.85rem; }
+.acc-menu-foot { border-top: 1px solid #e2e8f0; margin-top: 6px; padding-top: 4px; display: flex; flex-direction: column; }
+.acc-link {
+    display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px;
+    background: none; border: none; border-radius: 6px; cursor: pointer;
+    font-family: inherit; font-size: 0.85rem; color: #334155; text-align: right;
+}
+.acc-link:hover { background: #f1f5f9; }
+.acc-link.danger { color: #b91c1c; }
+.acc-link.danger:hover { background: #fee2e2; }
+
+/* מסך כניסה לחשבון */
+#account-screen { position: fixed; inset: 0; z-index: 10000; }
+.gate-box { height: auto; min-height: 0; }
+.gate-sub { font-size: 0.8rem; opacity: 0.75; margin-top: 6px; }
+.gate-body { gap: 0; }
+.gate-body .submit-btn { margin-top: 4px; }
+.gate-status { margin-bottom: 14px; }
+.gate-or { display: flex; align-items: center; gap: 10px; color: #94a3b8; font-size: 0.8rem; margin: 16px 0 12px; }
+.gate-or::before, .gate-or::after { content: ""; flex: 1; height: 1px; background: #e2e8f0; }
+.gate-google-btn { display: flex; justify-content: center; min-height: 44px; }
+.gate-skip {
+    margin-top: 16px; background: none; border: none; color: #64748b; font-family: inherit;
+    font-size: 0.8rem; cursor: pointer; text-decoration: underline; text-underline-offset: 3px;
+}
+.gate-skip:hover { color: #1e293b; }
+.gate-msg { color: #b91c1c; font-size: 0.85rem; min-height: 1em; }
+
+/* במצב חשבון "זכור אותי" במסך הוספת מערכת לא רלוונטי - הכל נשמר בחשבון */
+body.ytm-cloud #login-screen .checkbox-group { display: none; }
+body.ytm-cloud #login-screen .login-body::before {
+    content: "המערכת והסיסמה יישמרו בחשבון שלך, להתחברות מחדש אוטומטית";
+    display: block; font-size: 0.75rem; color: #64748b; margin: -6px 0 12px; text-align: center;
+}

@@ -1,13 +1,15 @@
 // Serves the static site in ./public under the path prefix /yemot
-// (route: smti.uk/yemot*). On *.workers.dev the site is also served from the root,
-// which is handy for testing.
+// (route: smti.uk/yemot*), plus the accounts API under /yemot/api/*.
+// On *.workers.dev the site is also served from the root, which is handy for testing.
+
+import { handleApi } from './api.js';
 
 const PREFIX = '/yemot';
 
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    const isWorkersDev = url.hostname.endsWith('.workers.dev');
+    const isWorkersDev = url.hostname.endsWith('.workers.dev') || url.hostname === 'localhost' || url.hostname === '127.0.0.1';
     let path = url.pathname;
     let prefix = '';
 
@@ -23,6 +25,17 @@ export default {
     } else if (!isWorkersDev) {
       // e.g. /yemotXYZ, which also matches the route pattern
       return new Response('Not found', { status: 404 });
+    }
+
+    if (path === '/api' || path.startsWith('/api/')) {
+      try {
+        return await handleApi(request, env, path);
+      } catch (e) {
+        return new Response(JSON.stringify({ ok: false, message: 'שגיאת שרת' }), {
+          status: 500,
+          headers: { 'Content-Type': 'application/json; charset=utf-8' },
+        });
+      }
     }
 
     const assetUrl = new URL(url);

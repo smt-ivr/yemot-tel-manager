@@ -46,7 +46,7 @@ window.checkSessionError = function(data) {
     return false;
 };
 
-window.onload = function() {
+window.onload = async function() {
     const userField = document.getElementById('username');
     const passField = document.getElementById('password');
     const tokenField = document.getElementById('manual-token');
@@ -67,6 +67,11 @@ window.onload = function() {
         tokenField.addEventListener('keydown', function(e) {
             if(e.key === 'Enter') { e.preventDefault(); loginWithTokenInput(); }
         });
+    }
+
+    // חשבון באתר: טעינת המערכות השמורות מהשרת או מסך כניסה לחשבון (logic_accounts.js)
+    if (window.accountsInit) {
+        try { await window.accountsInit(); } catch (e) { console.warn(e); }
     }
 
     initAutoLogin(); 
@@ -131,6 +136,7 @@ function initAutoLogin() {
         verifyAndLogin(savedToken, savedAcc ? savedAcc.persist : true, true);
     } else {
         hideSplashAndShowLogin();
+        if (window.accountsAfterInvalidUI) window.accountsAfterInvalidUI();
     }
 }
 
@@ -180,6 +186,7 @@ async function performLogin(isSilent = false) {
     const remember = document.getElementById('remember').checked;
 
     window.lastLoginUsername = user;
+    window.lastLoginPassword = pass;
 
     if (!user || !pass) {
         if (!isSilent) showStatus("נא להזין מספר וסיסמה", "error");
@@ -381,12 +388,17 @@ async function finalizeLogin(token, authData, rememberMe, isSilent = false) {
         const userData = await res.json();
 
         if (userData.responseStatus !== "OK") {
+            // טוקן שפג: התחברות מחדש אוטומטית עם הסיסמה השמורה בחשבון
+            if (window.accountsTryRelogin) {
+                const fresh = await window.accountsTryRelogin(token);
+                if (fresh) return verifyAndLogin(fresh, rememberMe, isSilent);
+            }
             handleInvalidToken(userData, isSilent);
             return;
         }
 
         // רישום המערכת ברשימת המערכות (logic_accounts.js). true = הדף נטען מחדש
-        if (window.accountsOnLogin && window.accountsOnLogin(token, userData, rememberMe)) return;
+        if (window.accountsOnLogin && await window.accountsOnLogin(token, userData, rememberMe)) return;
 
         if(isSilent) hideSplashAndShowDashboard();
         
@@ -407,15 +419,15 @@ async function finalizeLogin(token, authData, rememberMe, isSilent = false) {
 function logout() {
     const tokenInput = document.getElementById('current-token-display');
     const token = tokenInput ? tokenInput.value : localStorage.getItem('ym_token');
+
+    // ניהול מערכות (logic_accounts.js): בחשבון - יציאה מהחשבון; בדפדפן - מעבר למערכת הבאה
+    if (window.accountsLogoutCurrent) return window.accountsLogoutCurrent(token);
     
     if (token) {
         // קריאה אסינכרונית לניתוק ללא המתנה לתשובה
         fetch(`${API_BASE}/Logout?token=${token}`).catch(() => {});
     }
     
-    // אם יש מערכות נוספות ברשימה - עוברים לבאה בתור (logic_accounts.js)
-    if (window.accountsLogoutCurrent) return window.accountsLogoutCurrent(token);
-
     localStorage.removeItem('ym_token');
     location.reload();
 }

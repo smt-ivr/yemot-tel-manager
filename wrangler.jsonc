@@ -8,5 +8,18 @@
     "binding": "ASSETS",
     // The worker always runs first so it can strip the /yemot prefix
     "run_worker_first": true
-  }
+  },
+  "vars": {
+    // Same Google client as the otp / asifa projects (Google Identity Services, origin https://smti.uk)
+    "GOOGLE_CLIENT_ID": "89500817024-tbvsuu4dci6bqh173l65ua9lc65pe24p.apps.googleusercontent.com"
+  },
+  // Accounts and saved systems (tables ytm_*, see migrations/)
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "yemot-pay",
+      "database_id": "dd8bf73b-6dca-446d-a929-e467025ceac7",
+      "migrations_dir": "migrations"
+    }
+  ]
 }
