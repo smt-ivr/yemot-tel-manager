@@ -11,7 +11,10 @@
   },
   "vars": {
     // Same Google client as the otp / asifa projects (Google Identity Services, origin https://smti.uk)
-    "GOOGLE_CLIENT_ID": "89500817024-tbvsuu4dci6bqh173l65ua9lc65pe24p.apps.googleusercontent.com"
+    "GOOGLE_CLIENT_ID": "89500817024-tbvsuu4dci6bqh173l65ua9lc65pe24p.apps.googleusercontent.com",
+    // Sender for verification / password reset mails (Resend, domain smti.uk).
+    // The Resend key comes from RESEND_API_KEY, or else from the otp project's settings in the same DB.
+    "MAIL_FROM": "ניהול מערכת טלפונית <yemot@smti.uk>"
   },
   // Accounts and saved systems (tables ytm_*, see migrations/)
   "d1_databases": [
