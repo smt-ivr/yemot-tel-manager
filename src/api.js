@@ -2,17 +2,17 @@
 //
 // ללא הזדהות
 //   GET    /api/config                                       -> {googleClientId, registrationOpen}
-//   POST   /api/register        {username, email, password, displayName} -> {needVerify} או {session}
-//   POST   /api/login           {username (או מייל), password}  -> {session}  | 403 code=unverified/blocked
+//   POST   /api/register        {displayName, email, phone, password} -> {needVerify} או {session}
+//   POST   /api/login           {login (מייל או טלפון), password}  -> {session}  | 403 code=unverified/blocked
 //   POST   /api/google          {credential}  כניסה לחשבון שהמייל שלו זהה למייל ב-Google -> {session}
 //   POST   /api/verify          {token}   אימות מייל מהקישור    -> {session}
-//   POST   /api/resend-verify   {username, password}
+//   POST   /api/resend-verify   {login, password}
 //   POST   /api/forgot          {email}   שליחת קישור איפוס
 //   POST   /api/reset           {token, password}               -> {session}
 //
 // חשבון מחובר (Authorization: Bearer <session>)
 //   GET    /api/me                                    -> {account, systems}
-//   POST   /api/logout | /api/profile {displayName} | /api/email {email} | /api/password {current?, password}
+//   POST   /api/logout | /api/profile {displayName, phone} | /api/email {email} | /api/password {current?, password}
 //   PUT    /api/systems                 {number, name?, password?, token?}   (נקרא אחרי התחברות באתר)
 //   POST   /api/systems/add             {number, password, name?}  או  {token, name?}
 //   DELETE /api/systems/:number
@@ -20,7 +20,7 @@
 //
 // מנהל (role=admin)
 //   GET    /api/admin/stats | /api/admin/users?q= | /api/admin/users/:id
-//   POST   /api/admin/users               {username, email, password, displayName, role, sendWelcome}
+//   POST   /api/admin/users               {displayName, email, phone, password, role, sendWelcome}
 //   PATCH  /api/admin/users/:id           {displayName, email, emailVerified, role, status, password, maxSystems, notes}
 //   DELETE /api/admin/users/:id
 //   POST   /api/admin/users/:id/(logout-all|send-reset|send-verify|impersonate)
@@ -82,7 +82,7 @@ async function getSettings(env) {
 
 function publicAccount(a) {
     return {
-        id: a.id, username: a.username, displayName: a.display_name,
+        id: a.id, displayName: a.display_name, phone: a.phone || null,
         email: a.email || null, emailVerified: !!a.email_verified,
         googleEmail: a.google_email || null, hasPassword: !!a.password,
         role: a.role || 'user', status: a.status || 'active',
@@ -218,18 +218,46 @@ async function sendVerify(env, request, acc, email) {
 async function sendReset(env, request, acc) {
     const t = await issueEmailToken(env, acc.id, 'reset', acc.email, 1);
     if (t.error) return t;
-    return sendMail(env, resetMail(await siteFor(env, request), { name: acc.display_name, email: acc.email, username: acc.username, token: t.token }));
+    return sendMail(env, resetMail(await siteFor(env, request), { name: acc.display_name, email: acc.email, token: t.token }));
 }
 
 async function emailTaken(env, email, exceptId = 0) {
     return !!(await env.DB.prepare('SELECT id FROM ytm_accounts WHERE email = ? COLLATE NOCASE AND id != ?').bind(email, exceptId).first());
 }
 
-function validUsername(u) {
-    if (u.length < 3) return 'שם המשתמש צריך להכיל לפחות 3 תווים';
-    if (!/^[\p{L}\p{N}._@-]+$/u.test(u)) return 'שם המשתמש יכול להכיל אותיות, ספרות ו- . _ @ - בלבד';
-    return null;
+// טלפון: ספרות בלבד, +972 הופך ל-0. מספר ישראלי של 9-10 ספרות
+export function normalizePhone(v) {
+    let d = String(v || '').replace(/[^\d+]/g, '');
+    if (d.startsWith('+972')) d = '0' + d.slice(4);
+    else if (d.startsWith('972') && d.length >= 11) d = '0' + d.slice(3);
+    d = d.replace(/\D/g, '');
+    return /^0\d{8,9}$/.test(d) ? d : null;
 }
+
+async function phoneTaken(env, phone, exceptId = 0) {
+    return !!(await env.DB.prepare('SELECT id FROM ytm_accounts WHERE phone = ? AND id != ?').bind(phone, exceptId).first());
+}
+
+// מציאת חשבון לפי מייל או טלפון (וחשבונות ישנים בלי מייל - לפי שם המשתמש הפנימי)
+async function findAccount(env, login) {
+    login = String(login || '').trim();
+    if (!login) return null;
+    if (login.includes('@')) return env.DB.prepare('SELECT * FROM ytm_accounts WHERE email = ? COLLATE NOCASE').bind(login).first();
+    const phone = normalizePhone(login);
+    if (phone) {
+        const a = await env.DB.prepare('SELECT * FROM ytm_accounts WHERE phone = ?').bind(phone).first();
+        if (a) return a;
+    }
+    return env.DB.prepare('SELECT * FROM ytm_accounts WHERE username = ? AND email IS NULL').bind(login).first();
+}
+
+// שם משתמש פנימי ייחודי (לא מוצג ולא משמש לכניסה)
+async function internalUsername(env, base) {
+    const taken = await env.DB.prepare('SELECT id FROM ytm_accounts WHERE username = ?').bind(base).first();
+    return taken ? base + '#' + randomToken().slice(0, 6) : base;
+}
+
+function validName(n) { return n.length >= 2 ? null : 'יש להזין שם (לפחות 2 תווים)'; }
 
 async function maxSystemsFor(env, acc) {
     if (acc.max_systems != null) return acc.max_systems;
@@ -274,8 +302,7 @@ export async function handleApi(request, env, path) {
         if (!acc) {
             const s = await getSettings(env);
             if (s.registration_open !== '1') return fail('אין חשבון עם המייל ' + g.email + ', ופתיחת חשבונות חדשים סגורה כרגע', 403);
-            const taken = await env.DB.prepare('SELECT id FROM ytm_accounts WHERE username = ?').bind(g.email).first();
-            const username = taken ? g.email + '#' + g.sub.slice(-6) : g.email;
+            const username = await internalUsername(env, g.email);
             const r = await env.DB.prepare(
                 `INSERT INTO ytm_accounts (username, password, display_name, google_sub, google_email, email, email_verified) VALUES (?, '', ?, ?, ?, ?, 1)`
             ).bind(username, g.name.slice(0, 80), g.sub, g.email, g.email).run();
@@ -293,21 +320,23 @@ export async function handleApi(request, env, path) {
         const s = await getSettings(env);
         if (s.registration_open !== '1') return fail('פתיחת חשבונות חדשים סגורה כרגע', 403);
         const b = await readBody(request);
-        const username = str(b.username, 60);
         const email = normalizeEmail(b.email).slice(0, 200);
+        const phone = normalizePhone(b.phone);
         const password = pass(b.password);
         const displayName = str(b.displayName, 80);
-        const bad = validUsername(username);
-        if (bad) return fail(bad);
+        const badName = validName(displayName);
+        if (badName) return fail(badName);
         if (!validEmail(email)) return fail('יש להזין כתובת מייל תקינה');
+        if (!phone) return fail('יש להזין מספר טלפון תקין');
         if (password.length < 4) return fail('הסיסמה צריכה להכיל לפחות 4 תווים');
-        if (await env.DB.prepare('SELECT id FROM ytm_accounts WHERE username = ?').bind(username).first()) return fail('שם המשתמש כבר תפוס', 409);
-        if (await emailTaken(env, email)) return fail('כבר קיים חשבון עם כתובת המייל הזו. אפשר לאפס סיסמה', 409);
+        if (await emailTaken(env, email)) return fail('כבר קיים חשבון עם המייל הזה. אפשר להתחבר או לאפס סיסמה', 409);
+        if (await phoneTaken(env, phone)) return fail('כבר קיים חשבון עם מספר הטלפון הזה. אפשר להתחבר או לאפס סיסמה', 409);
+        const username = await internalUsername(env, email);
         const needVerify = s.require_verify === '1';
         const r = await env.DB.prepare(
-            `INSERT INTO ytm_accounts (username, password, display_name, email, email_verified, last_login_at) VALUES (?, ?, ?, ?, ?, ${needVerify ? 'NULL' : "datetime('now')"})`
-        ).bind(username, password, displayName, email, needVerify ? 0 : 1).run();
-        const acc = { id: r.meta.last_row_id, username, display_name: displayName, email, email_verified: needVerify ? 0 : 1, password };
+            `INSERT INTO ytm_accounts (username, password, display_name, email, phone, email_verified, last_login_at) VALUES (?, ?, ?, ?, ?, ?, ${needVerify ? 'NULL' : "datetime('now')"})`
+        ).bind(username, password, displayName, email, phone, needVerify ? 0 : 1).run();
+        const acc = { id: r.meta.last_row_id, username, display_name: displayName, email, phone, email_verified: needVerify ? 0 : 1, password };
         if (needVerify) {
             const m = await sendVerify(env, request, acc, email);
             return json({ ok: true, needVerify: true, email, mailError: m.error || null });
@@ -318,11 +347,9 @@ export async function handleApi(request, env, path) {
 
     if (path === '/api/login' && method === 'POST') {
         const b = await readBody(request);
-        const username = str(b.username, 200);
         const password = typeof b.password === 'string' ? b.password : '';
-        const acc = await env.DB.prepare('SELECT * FROM ytm_accounts WHERE username = ?1 OR email = ?1 COLLATE NOCASE ORDER BY (username = ?1) DESC LIMIT 1')
-            .bind(username).first();
-        if (!acc) return fail('שם משתמש או סיסמה שגויים', 401);
+        const acc = await findAccount(env, str(b.login || b.username, 200));
+        if (!acc) return fail('מייל/טלפון או סיסמה שגויים', 401);
         if (acc.locked_until && parseSql(acc.locked_until) > Date.now()) {
             return fail(`החשבון ננעל זמנית בגלל ניסיונות כושלים. נסה שוב בעוד ${LOCK_MINUTES} דקות`, 429);
         }
@@ -331,7 +358,7 @@ export async function handleApi(request, env, path) {
             const lock = failed >= MAX_FAILED ? sqlDate(new Date(Date.now() + LOCK_MINUTES * 60000)) : null;
             await env.DB.prepare('UPDATE ytm_accounts SET failed_logins = ?, locked_until = ? WHERE id = ?')
                 .bind(lock ? 0 : failed, lock, acc.id).run();
-            return fail('שם משתמש או סיסמה שגויים', 401);
+            return fail('מייל/טלפון או סיסמה שגויים', 401);
         }
         if (acc.status === 'blocked') return fail('החשבון חסום. לפרטים פנו למנהל האתר', 403, { code: 'blocked' });
         if (acc.email && !acc.email_verified && (await getSettings(env)).require_verify === '1') {
@@ -345,9 +372,8 @@ export async function handleApi(request, env, path) {
 
     if (path === '/api/resend-verify' && method === 'POST') {
         const b = await readBody(request);
-        const username = str(b.username, 200);
-        const acc = await env.DB.prepare('SELECT * FROM ytm_accounts WHERE username = ?1 OR email = ?1 COLLATE NOCASE ORDER BY (username = ?1) DESC LIMIT 1').bind(username).first();
-        if (!acc || !acc.password || acc.password !== b.password) return fail('שם משתמש או סיסמה שגויים', 401);
+        const acc = await findAccount(env, str(b.login || b.username, 200));
+        if (!acc || !acc.password || acc.password !== b.password) return fail('מייל/טלפון או סיסמה שגויים', 401);
         if (!acc.email) return fail('לחשבון אין כתובת מייל');
         if (acc.email_verified) return json({ ok: true, already: true });
         const m = await sendVerify(env, request, acc, acc.email);
@@ -369,8 +395,8 @@ export async function handleApi(request, env, path) {
 
     if (path === '/api/forgot' && method === 'POST') {
         const q = str((await readBody(request)).email, 200);
-        if (!q) return fail('יש להזין מייל או שם משתמש');
-        const acc = await env.DB.prepare('SELECT * FROM ytm_accounts WHERE email = ?1 COLLATE NOCASE OR username = ?1 LIMIT 1').bind(q).first();
+        if (!q) return fail('יש להזין מייל או טלפון');
+        const acc = await findAccount(env, q);
         // תמיד אותה תשובה, כדי לא לחשוף אילו כתובות רשומות
         if (acc && acc.email && acc.status !== 'blocked') await sendReset(env, request, acc);
         return json({ ok: true });
@@ -421,9 +447,18 @@ export async function handleApi(request, env, path) {
     }
 
     if (path === '/api/profile' && method === 'POST') {
-        const displayName = str((await readBody(request)).displayName, 80);
-        await env.DB.prepare('UPDATE ytm_accounts SET display_name = ? WHERE id = ?').bind(displayName, acc.id).run();
-        return json({ ok: true, account: publicAccount({ ...acc, display_name: displayName }) });
+        const b = await readBody(request);
+        const displayName = b.displayName === undefined ? acc.display_name : str(b.displayName, 80);
+        const badName = validName(displayName);
+        if (badName) return fail(badName);
+        let phone = acc.phone;
+        if (b.phone !== undefined) {
+            phone = normalizePhone(b.phone);
+            if (!phone) return fail('יש להזין מספר טלפון תקין');
+            if (await phoneTaken(env, phone, acc.id)) return fail('מספר הטלפון כבר רשום בחשבון אחר', 409);
+        }
+        await env.DB.prepare('UPDATE ytm_accounts SET display_name = ?, phone = ? WHERE id = ?').bind(displayName, phone, acc.id).run();
+        return json({ ok: true, account: publicAccount({ ...acc, display_name: displayName, phone }) });
     }
 
     // שינוי מייל: הכתובת מתעדכנת רק אחרי לחיצה על הקישור שנשלח אליה
@@ -594,7 +629,7 @@ async function handleAdmin(request, env, path, method, me) {
         const q = (new URL(request.url).searchParams.get('q') || '').trim().replace(/[%_]/g, '');
         const like = '%' + q + '%';
         const { results } = await env.DB.prepare(
-            `${ADMIN_SELECT} WHERE ?1 = '%%' OR a.username LIKE ?1 OR a.email LIKE ?1 OR a.display_name LIKE ?1 OR a.google_email LIKE ?1
+            `${ADMIN_SELECT} WHERE ?1 = '%%' OR a.phone LIKE ?1 OR a.email LIKE ?1 OR a.display_name LIKE ?1 OR a.google_email LIKE ?1
              OR EXISTS (SELECT 1 FROM ytm_systems s WHERE s.account_id = a.id AND (s.system_number LIKE ?1 OR s.name LIKE ?1))
              ORDER BY a.id DESC LIMIT 500`
         ).bind(like).all();
@@ -603,23 +638,24 @@ async function handleAdmin(request, env, path, method, me) {
 
     if (path === '/api/admin/users' && method === 'POST') {
         const b = await readBody(request);
-        const username = str(b.username, 60);
         const email = normalizeEmail(b.email).slice(0, 200);
+        const phone = b.phone ? normalizePhone(b.phone) : null;
         const password = pass(b.password);
-        const bad = validUsername(username);
-        if (bad) return fail(bad);
-        if (email && !validEmail(email)) return fail('כתובת המייל אינה תקינה');
-        if (password.length < 4) return fail('הסיסמה צריכה להכיל לפחות 4 תווים');
-        if (await env.DB.prepare('SELECT id FROM ytm_accounts WHERE username = ?').bind(username).first()) return fail('שם המשתמש כבר תפוס', 409);
-        if (email && await emailTaken(env, email)) return fail('כתובת המייל כבר שייכת לחשבון אחר', 409);
-        const role = b.role === 'admin' ? 'admin' : 'user';
         const displayName = str(b.displayName, 80);
+        const badName = validName(displayName);
+        if (badName) return fail(badName);
+        if (!validEmail(email)) return fail('יש להזין כתובת מייל תקינה');
+        if (b.phone && !phone) return fail('מספר הטלפון אינו תקין');
+        if (password.length < 4) return fail('הסיסמה צריכה להכיל לפחות 4 תווים');
+        if (await emailTaken(env, email)) return fail('כתובת המייל כבר שייכת לחשבון אחר', 409);
+        if (phone && await phoneTaken(env, phone)) return fail('מספר הטלפון כבר רשום בחשבון אחר', 409);
+        const role = b.role === 'admin' ? 'admin' : 'user';
         const r = await env.DB.prepare(
-            `INSERT INTO ytm_accounts (username, password, display_name, email, email_verified, role) VALUES (?, ?, ?, ?, 1, ?)`
-        ).bind(username, password, displayName, email || null, role).run();
+            `INSERT INTO ytm_accounts (username, password, display_name, email, phone, email_verified, role) VALUES (?, ?, ?, ?, ?, 1, ?)`
+        ).bind(await internalUsername(env, email), password, displayName, email, phone, role).run();
         let mailError = null;
         if (email && b.sendWelcome) {
-            const mres = await sendMail(env, welcomeMail(await siteFor(env, request), { name: displayName, email, username, password }));
+            const mres = await sendMail(env, welcomeMail(await siteFor(env, request), { name: displayName, email, phone, password }));
             mailError = mres.error || null;
         }
         const row = await env.DB.prepare(`${ADMIN_SELECT} WHERE a.id = ?`).bind(r.meta.last_row_id).first();
@@ -647,20 +683,23 @@ async function handleAdmin(request, env, path, method, me) {
         const b = await readBody(request);
         const sets = [], vals = [];
         const set = (col, v) => { sets.push(col + ' = ?'); vals.push(v); };
-        if (b.displayName !== undefined) set('display_name', str(b.displayName, 80));
+        if (b.displayName !== undefined) {
+            const badName = validName(str(b.displayName, 80));
+            if (badName) return fail(badName);
+            set('display_name', str(b.displayName, 80));
+        }
         if (b.notes !== undefined) set('notes', str(b.notes, 2000));
-        if (b.username !== undefined) {
-            const u = str(b.username, 60);
-            const bad = validUsername(u);
-            if (bad) return fail(bad);
-            if (await env.DB.prepare('SELECT id FROM ytm_accounts WHERE username = ? AND id != ?').bind(u, id).first()) return fail('שם המשתמש כבר תפוס', 409);
-            set('username', u);
+        if (b.phone !== undefined) {
+            const phone = b.phone ? normalizePhone(b.phone) : null;
+            if (b.phone && !phone) return fail('מספר הטלפון אינו תקין');
+            if (phone && await phoneTaken(env, phone, id)) return fail('מספר הטלפון כבר רשום בחשבון אחר', 409);
+            set('phone', phone);
         }
         if (b.email !== undefined) {
             const email = normalizeEmail(b.email).slice(0, 200);
-            if (email && !validEmail(email)) return fail('כתובת המייל אינה תקינה');
-            if (email && await emailTaken(env, email, id)) return fail('כתובת המייל כבר שייכת לחשבון אחר', 409);
-            set('email', email || null);
+            if (!validEmail(email)) return fail('כתובת המייל אינה תקינה');
+            if (await emailTaken(env, email, id)) return fail('כתובת המייל כבר שייכת לחשבון אחר', 409);
+            set('email', email);
         }
         if (b.emailVerified !== undefined) set('email_verified', b.emailVerified ? 1 : 0);
         if (b.password !== undefined && b.password !== '') {

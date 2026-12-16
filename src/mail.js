@@ -99,21 +99,22 @@ export function verifyMail(site, { name, email, token }) {
     };
 }
 
-export function resetMail(site, { name, email, username, token }) {
+export function resetMail(site, { name, email, token }) {
     return {
         to: email,
         subject: 'איפוס סיסמה - ניהול מערכת טלפונית',
         title: 'איפוס הסיסמה לחשבון',
         preheader: 'קישור לבחירת סיסמה חדשה',
         paragraphs: [`שלום${name ? ' ' + name : ''},`, 'התקבלה בקשה לאיפוס הסיסמה לחשבון שלך. לחצו על הכפתור כדי לבחור סיסמה חדשה.'],
-        details: [['שם משתמש', username, true]],
+        details: [['מייל', email, true]],
         button: { label: 'בחירת סיסמה חדשה', url: `${site}?reset=${token}` },
         note: 'הקישור תקף לשעה אחת. אם לא ביקשתם איפוס, אפשר להתעלם מהמייל - הסיסמה לא תשתנה.',
     };
 }
 
-export function welcomeMail(site, { name, email, username, password }) {
-    const details = [['שם משתמש', username, true]];
+export function welcomeMail(site, { name, email, phone, password }) {
+    const details = [['מייל', email, true]];
+    if (phone) details.push(['טלפון', phone, true]);
     if (password) details.push(['סיסמה', password, true]);
     details.push(['כתובת האתר', site.replace(/^https?:\/\//, ''), true]);
     return {
@@ -121,7 +122,7 @@ export function welcomeMail(site, { name, email, username, password }) {
         subject: 'נפתח לך חשבון - ניהול מערכת טלפונית',
         title: 'נפתח לך חשבון באתר',
         preheader: 'פרטי הכניסה לחשבון החדש',
-        paragraphs: [`שלום${name ? ' ' + name : ''},`, 'נפתח עבורך חשבון באתר ניהול המערכת הטלפונית. אלה פרטי הכניסה:'],
+        paragraphs: [`שלום${name ? ' ' + name : ''},`, 'נפתח עבורך חשבון באתר ניהול המערכת הטלפונית. נכנסים עם המייל או הטלפון והסיסמה:'],
         details,
         button: { label: 'כניסה לאתר', url: site },
         note: `אפשר להיכנס גם בלחיצה על "המשך עם Google" עם החשבון ${email}.`,

@@ -82,7 +82,7 @@
         async function users() {
             view.innerHTML = `
                 <div class="adm-stats"></div>
-                <div class="adm-search"><i class="fas fa-search"></i><input class="simple-input" placeholder="חיפוש לפי שם, מייל, שם משתמש או מספר מערכת" value="${esc(q)}"></div>
+                <div class="adm-search"><i class="fas fa-search"></i><input class="simple-input" placeholder="חיפוש לפי שם, מייל, טלפון או מספר מערכת" value="${esc(q)}"></div>
                 <div class="adm-list"><div class="ym-mfa-loading"><i class="fas fa-circle-notch fa-spin"></i> טוען...</div></div>`;
             const input = view.querySelector('.adm-search input');
             let t;
@@ -105,15 +105,15 @@
                 if (!box.isConnected) return;
                 box.innerHTML = r.users.map(u => `
                     <button type="button" class="adm-user ${u.status === 'blocked' ? 'blocked' : ''}" data-id="${u.id}">
-                        <span class="adm-avatar">${esc((u.displayName || u.username).trim().charAt(0) || '?')}</span>
+                        <span class="adm-avatar">${esc((u.displayName || u.email || '').trim().charAt(0) || '?')}</span>
                         <span class="adm-user-main">
-                            <span class="adm-user-name">${esc(u.displayName || u.username)}
+                            <span class="adm-user-name">${esc(u.displayName || u.email || '')}
                                 ${u.role === 'admin' ? '<span class="am-tag cur">מנהל</span>' : ''}
                                 ${u.status === 'blocked' ? '<span class="am-tag bad">חסום</span>' : ''}
                                 ${u.email && !u.emailVerified ? '<span class="am-tag warn">מייל לא מאומת</span>' : ''}
                                 ${u.lockedUntil ? '<span class="am-tag bad">נעול זמנית</span>' : ''}
                             </span>
-                            <span class="adm-user-sub" dir="auto">${esc(u.email || u.username)}${u.googleEmail ? ' · <i class="fab fa-google" title="נכנס עם Google"></i>' : ''}</span>
+                            <span class="adm-user-sub" dir="auto">${esc(u.email || '')}${u.phone ? ' · <span dir="ltr">' + esc(u.phone) + '</span>' : ''}${u.googleEmail ? ' · <i class="fab fa-google" title="נכנס עם Google"></i>' : ''}</span>
                         </span>
                         <span class="adm-user-meta"><span><i class="fas fa-building"></i> ${u.systemsCount}</span><span>${when(u.lastLoginAt)}</span></span>
                     </button>`).join('') || '<div class="acc-empty">לא נמצאו משתמשים</div>';
@@ -132,8 +132,8 @@
             view.innerHTML = `
                 <button type="button" class="gate-link adm-back"><i class="fas fa-arrow-right"></i> לכל המשתמשים</button>
                 <div class="adm-user-head">
-                    <span class="adm-avatar big">${esc((u.displayName || u.username).trim().charAt(0) || '?')}</span>
-                    <div><h4>${esc(u.displayName || u.username)} ${isMe ? '<span class="am-tag cur">זה אתה</span>' : ''}</h4>
+                    <span class="adm-avatar big">${esc((u.displayName || u.email || '').trim().charAt(0) || '?')}</span>
+                    <div><h4>${esc(u.displayName || u.email || '')} ${isMe ? '<span class="am-tag cur">זה אתה</span>' : ''}</h4>
                     <div class="am-hint">נוצר ${when(u.createdAt)} · כניסה אחרונה ${when(u.lastLoginAt)} · ${u.sessionsCount} מכשירים מחוברים</div></div>
                 </div>
                 <div class="adm-actions">
@@ -151,8 +151,8 @@
                 <form class="am-section adm-edit" autocomplete="off">
                     <div class="am-section-head"><h4><i class="fas fa-pen"></i> פרטי המשתמש</h4></div>
                     <div class="adm-grid">
-                        <label>שם להצגה<input class="simple-input" name="displayName" value="${esc(u.displayName || '')}"></label>
-                        <label>שם משתמש<input class="simple-input" name="username" value="${esc(u.username)}" dir="auto"></label>
+                        <label>שם מלא<input class="simple-input" name="displayName" value="${esc(u.displayName || '')}"></label>
+                        <label>טלפון<input class="simple-input" name="phone" type="tel" dir="ltr" value="${esc(u.phone || '')}"></label>
                         <label>מייל<input class="simple-input" name="email" type="email" dir="ltr" value="${esc(u.email || '')}"></label>
                         <label>סיסמה חדשה<input class="simple-input" name="password" type="text" placeholder="ריק = ללא שינוי" autocomplete="off"></label>
                         <label>הרשאה<select class="simple-input" name="role" ${isMe ? 'disabled' : ''}><option value="user">משתמש</option><option value="admin" ${u.role === 'admin' ? 'selected' : ''}>מנהל</option></select></label>
@@ -191,7 +191,7 @@
             f.onsubmit = e => {
                 e.preventDefault();
                 const body = {
-                    displayName: f.displayName.value, username: f.username.value, email: f.email.value,
+                    displayName: f.displayName.value, phone: f.phone.value, email: f.email.value,
                     emailVerified: f.emailVerified.checked, maxSystems: f.maxSystems.value, notes: f.notes.value,
                 };
                 if (!isMe) body.role = f.role.value;
@@ -212,7 +212,7 @@
             });
             view.querySelectorAll('[data-x]').forEach(b => b.onclick = () => {
                 const x = b.dataset.x;
-                const name = u.displayName || u.username;
+                const name = u.displayName || u.email;
                 act(b, async () => {
                     if (x === 'impersonate') {
                         const s = await api('admin/users/' + id + '/impersonate', 'POST');
@@ -249,9 +249,9 @@
                 <form class="am-section adm-new" autocomplete="off">
                     <div class="am-section-head"><h4><i class="fas fa-user-plus"></i> פתיחת משתמש חדש</h4></div>
                     <div class="adm-grid">
-                        <label>שם להצגה<input class="simple-input" name="displayName"></label>
-                        <label>שם משתמש<input class="simple-input" name="username" required dir="auto"></label>
-                        <label>מייל<input class="simple-input" name="email" type="email" dir="ltr"></label>
+                        <label>שם מלא<input class="simple-input" name="displayName" required></label>
+                        <label>מייל<input class="simple-input" name="email" type="email" dir="ltr" required></label>
+                        <label>טלפון<input class="simple-input" name="phone" type="tel" dir="ltr"></label>
                         <label>סיסמה<input class="simple-input" name="password" value="${pw}" required></label>
                         <label>הרשאה<select class="simple-input" name="role"><option value="user">משתמש</option><option value="admin">מנהל</option></select></label>
                         <label class="adm-check"><input type="checkbox" name="sendWelcome" checked> לשלוח למשתמש מייל עם פרטי הכניסה</label>
@@ -260,13 +260,11 @@
                     <button class="submit-btn adm-save" type="submit"><i class="fas fa-plus"></i> פתיחת המשתמש</button>
                 </form>`;
             const f = view.querySelector('.adm-new');
-            f.email.oninput = () => { if (!f.username.dataset.touched) f.username.value = f.email.value.trim(); };
-            f.username.oninput = () => { f.username.dataset.touched = '1'; };
             f.onsubmit = e => {
                 e.preventDefault();
                 act(f.querySelector('.adm-save'), async () => {
                     const r = await api('admin/users', 'POST', {
-                        displayName: f.displayName.value.trim(), username: f.username.value.trim(), email: f.email.value.trim(),
+                        displayName: f.displayName.value.trim(), phone: f.phone.value.trim(), email: f.email.value.trim(),
                         password: f.password.value, role: f.role.value, sendWelcome: f.sendWelcome.checked && !!f.email.value.trim(),
                     });
                     ov.querySelectorAll('.adm-tabs button').forEach(b => b.classList.toggle('active', b.dataset.v === 'users'));

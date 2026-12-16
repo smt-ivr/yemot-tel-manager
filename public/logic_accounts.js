@@ -400,7 +400,7 @@
         const cur = current();
         const list = all();
         const title = cur ? (cur.name || cur.id) : 'מערכת';
-        const accName = server ? (server.account.displayName || server.account.username) : '';
+            const accName = server ? (server.account.displayName || server.account.email || '') : '';
         wrap.innerHTML = `
             <button class="acc-current" type="button" title="החלפת מערכת">
                 <i class="fas fa-building acc-icon"></i>
@@ -538,16 +538,20 @@
                         <div class="status-msg default gate-status"><span>התחבר לחשבון כדי לראות את המערכות שלך</span></div>
                         <div class="gate-extra"></div>
                         <div class="input-group" data-show="register">
-                            <label>שם להצגה</label>
-                            <div class="input-wrapper"><input type="text" class="simple-input" name="displayName" placeholder="לא חובה" autocomplete="name"><i class="fas fa-id-badge icon-right"></i></div>
+                            <label>שם מלא</label>
+                            <div class="input-wrapper"><input type="text" class="simple-input" name="displayName" placeholder="השם שלך" autocomplete="name"><i class="fas fa-id-badge icon-right"></i></div>
                         </div>
-                        <div class="input-group" data-show="login register">
-                            <label class="gate-user-label">שם משתמש או מייל</label>
-                            <div class="input-wrapper"><input type="text" class="simple-input" name="username" placeholder="שם משתמש או מייל" autocomplete="username" dir="auto"><i class="fas fa-user icon-right"></i></div>
+                        <div class="input-group" data-show="login forgot">
+                            <label>מייל או טלפון</label>
+                            <div class="input-wrapper"><input type="text" class="simple-input" name="username" placeholder="מייל או מספר טלפון" autocomplete="username" dir="auto"><i class="fas fa-user icon-right"></i></div>
                         </div>
-                        <div class="input-group" data-show="register forgot">
-                            <label class="gate-email-label">מייל</label>
+                        <div class="input-group" data-show="register">
+                            <label>מייל</label>
                             <div class="input-wrapper"><input type="email" class="simple-input" name="email" placeholder="name@example.com" autocomplete="email" dir="ltr"><i class="fas fa-envelope icon-right"></i></div>
+                        </div>
+                        <div class="input-group" data-show="register">
+                            <label>טלפון</label>
+                            <div class="input-wrapper"><input type="tel" class="simple-input" name="phone" placeholder="05X-XXXXXXX" autocomplete="tel" dir="ltr" inputmode="tel"><i class="fas fa-phone icon-right"></i></div>
                         </div>
                         <div class="input-group" data-show="login register reset">
                             <label class="gate-pass-label">סיסמה</label>
@@ -589,8 +593,8 @@
 
             const TEXT = {
                 login: ['כניסה לחשבון', 'התחבר', 'התחבר לחשבון כדי לראות את המערכות שלך'],
-                register: ['חשבון חדש', 'צור חשבון', 'בחר שם משתמש וסיסמה. נשלח מייל לאימות הכתובת'],
-                forgot: ['שכחתי סיסמה', 'שלח קישור לאיפוס', 'הזן את המייל או שם המשתמש של החשבון, ונשלח קישור לבחירת סיסמה חדשה'],
+                register: ['חשבון חדש', 'צור חשבון', 'כל השדות חובה. נשלח מייל לאימות הכתובת'],
+                forgot: ['שכחתי סיסמה', 'שלח קישור לאיפוס', 'הזן את המייל או הטלפון של החשבון, ונשלח למייל קישור לבחירת סיסמה חדשה'],
                 reset: ['בחירת סיסמה חדשה', 'שמור והתחבר', 'בחר סיסמה חדשה לחשבון'],
             };
 
@@ -603,14 +607,10 @@
                 gate.querySelector('.gate-tabs').style.display = (m === 'login' || m === 'register') ? '' : 'none';
                 gate.querySelectorAll('.tab-link').forEach(x => x.classList.toggle('active', x.dataset.tab === m));
                 gate.querySelectorAll('[data-show]').forEach(el => { el.style.display = el.dataset.show.split(' ').includes(m) ? '' : 'none'; });
-                gate.querySelector('.gate-user-label').textContent = m === 'register' ? 'שם משתמש' : 'שם משתמש או מייל';
-                form.username.placeholder = m === 'register' ? 'שם משתמש לכניסה' : 'שם משתמש או מייל';
-                gate.querySelector('.gate-email-label').textContent = m === 'forgot' ? 'מייל או שם משתמש' : 'מייל';
-                form.email.type = m === 'forgot' ? 'text' : 'email';
                 gate.querySelector('.gate-pass-label').textContent = m === 'reset' ? 'סיסמה חדשה' : 'סיסמה';
                 form.password.autocomplete = m === 'login' ? 'current-password' : 'new-password';
                 busy(false);
-                setTimeout(() => { const f = m === 'forgot' ? form.email : (m === 'reset' ? form.password : (m === 'register' ? form.displayName : form.username)); f.focus(); }, 60);
+                setTimeout(() => { const f = m === 'reset' ? form.password : (m === 'register' ? form.displayName : form.username); f.focus(); }, 60);
             }
 
             gate.querySelectorAll('.tab-link').forEach(t => t.onclick = () => setMode(t.dataset.tab));
@@ -633,7 +633,7 @@
                 extra.querySelector('.gate-resend').onclick = async e => {
                     e.target.disabled = true;
                     try {
-                        const r = await api('resend-verify', 'POST', { username, password });
+                        const r = await api('resend-verify', 'POST', { login: username, password });
                         say(r.already ? 'המייל כבר אומת - אפשר להתחבר' : 'נשלח מייל אימות חדש', 'success');
                     } catch (err) { say(err.message, 'error'); }
                     e.target.disabled = false;
@@ -645,26 +645,28 @@
                 const username = form.username.value.trim();
                 const password = form.password.value;
                 const email = form.email.value.trim();
-                if (mode === 'login' && (!username || !password)) return say('יש למלא שם משתמש וסיסמה', 'error');
-                if (mode === 'register' && (!username || !password || !email)) return say('יש למלא שם משתמש, מייל וסיסמה', 'error');
-                if (mode === 'forgot' && !email) return say('יש להזין מייל או שם משתמש', 'error');
+                const phone = form.phone.value.trim();
+                const displayName = form.displayName.value.trim();
+                if (mode === 'login' && (!username || !password)) return say('יש למלא מייל או טלפון, וסיסמה', 'error');
+                if (mode === 'register' && (displayName.length < 2 || !email || !phone || !password)) return say('יש למלא שם, מייל, טלפון וסיסמה', 'error');
+                if (mode === 'forgot' && !username) return say('יש להזין מייל או טלפון', 'error');
                 if (mode === 'reset') {
                     if (password.length < 4) return say('הסיסמה צריכה להכיל לפחות 4 תווים', 'error');
                     if (password !== form.password2.value) return say('הסיסמאות אינן זהות', 'error');
                 }
                 busy(true);
                 try {
-                    if (mode === 'login') return await done(await api('login', 'POST', { username, password }));
+                    if (mode === 'login') return await done(await api('login', 'POST', { login: username, password }));
                     if (mode === 'register') {
-                        const r = await api('register', 'POST', { username, password, email, displayName: form.displayName.value.trim() });
+                        const r = await api('register', 'POST', { displayName, email, phone, password });
                         if (r.session) return await done(r);
                         setMode('login', r.mailError ? 'החשבון נוצר, אבל שליחת מייל האימות נכשלה: ' + r.mailError : 'החשבון נוצר! נשאר רק לאמת את המייל');
-                        form.username.value = username; form.password.value = password;
-                        resendBox(username, password, r.email);
+                        form.username.value = email; form.password.value = password;
+                        resendBox(email, password, r.email);
                         return;
                     }
                     if (mode === 'forgot') {
-                        await api('forgot', 'POST', { email });
+                        await api('forgot', 'POST', { email: username });
                         say('אם קיים חשבון עם הפרטים האלה, נשלח אליו מייל עם קישור לאיפוס. הקישור תקף לשעה.', 'success');
                         busy(false);
                         return;
@@ -798,6 +800,7 @@
         if (!server) { addGateLink(); applyRouteSystem(); return; }
         document.body.classList.add('ytm-cloud');
         impersonationBar();
+        if (!store.get(localStorage, ADMIN_BACK_KEY)) await completeProfile();
 
         // מערכת מהכתובת (#/<מספר>/...) - נכנסים אליה
         const route = window.ytmRoute;
@@ -858,10 +861,55 @@
         const bar = document.createElement('div');
         bar.className = 'ytm-imp-bar';
         bar.innerHTML = `<i class="fas fa-user-secret"></i> <span>אתה מחובר כמשתמש <b></b></span> <button type="button"><i class="fas fa-arrow-right"></i> חזרה לחשבון המנהל</button>`;
-        bar.querySelector('b').textContent = server.account.displayName || server.account.username;
+        bar.querySelector('b').textContent = server.account.displayName || server.account.email || '';
         bar.querySelector('button').onclick = stopImpersonate;
         document.body.appendChild(bar);
         document.body.classList.add('ytm-imp');
+    }
+
+    // חשבון בלי שם או טלפון (למשל שנפתח עם Google) - משלימים לפני הכניסה
+    function completeProfile() {
+        const a = server.account;
+        if (a.displayName && a.displayName.length >= 2 && a.phone) return Promise.resolve();
+        return new Promise(resolve => {
+            const splash = document.getElementById('app-splash-screen');
+            if (splash) splash.classList.add('hidden-splash');
+            const gate = document.createElement('div');
+            gate.id = 'account-screen';
+            gate.className = 'login-wrapper';
+            gate.innerHTML = `
+                <div class="login-box gate-box">
+                    <div class="login-header"><h2><i class="fas fa-user-pen"></i> השלמת פרטים</h2><div class="gate-sub">${esc(a.email || '')}</div></div>
+                    <form class="login-body gate-body" novalidate>
+                        <div class="status-msg default gate-status"><span>כדי להמשיך, יש להשלים שם וטלפון לחשבון</span></div>
+                        <div class="input-group"><label>שם מלא</label><div class="input-wrapper"><input type="text" class="simple-input" name="displayName" value="${esc(a.displayName || '')}" autocomplete="name"><i class="fas fa-id-badge icon-right"></i></div></div>
+                        <div class="input-group"><label>טלפון</label><div class="input-wrapper"><input type="tel" class="simple-input" name="phone" value="${esc(a.phone || '')}" placeholder="05X-XXXXXXX" dir="ltr" autocomplete="tel" inputmode="tel"><i class="fas fa-phone icon-right"></i></div></div>
+                        <button class="submit-btn gate-submit" type="submit"><span class="btn-text">המשך</span></button>
+                        <div class="gate-links"><button type="button" class="gate-link" data-out>יציאה מהחשבון</button></div>
+                    </form>
+                </div>`;
+            document.body.appendChild(gate);
+            document.getElementById('login-screen').style.display = 'none';
+            const form = gate.querySelector('form');
+            const say = (t, type) => { const st = gate.querySelector('.gate-status'); st.className = 'status-msg gate-status ' + (type || 'error'); st.querySelector('span').textContent = t; };
+            gate.querySelector('[data-out]').onclick = async () => {
+                try { await api('logout', 'POST'); } catch (e) { /* ignore */ }
+                store.del(localStorage, SESSION_KEY);
+                location.reload();
+            };
+            form.onsubmit = async e => {
+                e.preventDefault();
+                const btn = form.querySelector('.gate-submit');
+                btn.disabled = true;
+                try {
+                    const r = await api('profile', 'POST', { displayName: form.displayName.value.trim(), phone: form.phone.value.trim() });
+                    server.account = r.account;
+                    gate.remove();
+                    resolve();
+                } catch (err) { say(err.message); btn.disabled = false; }
+            };
+            setTimeout(() => (a.displayName ? form.phone : form.displayName).focus(), 80);
+        });
     }
 
     // ---------- ניהול חשבון ----------
@@ -952,20 +1000,21 @@
 
                     <section class="am-section">
                         <div class="am-section-head"><h4><i class="fas fa-id-card"></i> פרטי החשבון</h4></div>
-                        <div class="am-field"><label>שם משתמש</label><div class="am-value">${esc(a.username)}</div></div>
                         <form class="am-field am-email"><label>מייל ${a.email ? (a.emailVerified ? '<span class="am-tag ok">מאומת</span>' : '<span class="am-tag warn">לא מאומת</span>') : ''}</label>
                             <div class="am-row"><input class="simple-input" type="email" name="email" dir="ltr" value="${esc(a.email || '')}" placeholder="name@example.com"><button class="am-btn" type="submit"><i class="fas fa-paper-plane"></i><span>${a.email && !a.emailVerified ? 'שלח אימות' : 'עדכן'}</span></button></div>
                             <div class="am-hint">המייל משמש לאיפוס סיסמה. כתובת חדשה מתעדכנת אחרי לחיצה על הקישור שנשלח אליה.</div>
                         </form>
-                        <form class="am-field am-profile"><label>שם להצגה</label>
-                            <div class="am-row"><input class="simple-input" name="displayName" value="${esc(a.displayName || '')}" placeholder="שם להצגה"><button class="am-btn" type="submit"><i class="fas fa-check"></i><span>שמור</span></button></div>
+                        <form class="am-field am-profile"><label>שם וטלפון</label>
+                            <div class="am-row"><input class="simple-input" name="displayName" value="${esc(a.displayName || '')}" placeholder="שם מלא" required>
+                            <input class="simple-input" name="phone" type="tel" dir="ltr" value="${esc(a.phone || '')}" placeholder="טלפון" required>
+                            <button class="am-btn" type="submit"><i class="fas fa-check"></i><span>שמור</span></button></div>
                         </form>
                         <div class="am-field"><label>כניסה עם Google</label>
                             <div class="am-value ${a.email ? '' : 'muted'}"><i class="fab fa-google"></i> ${a.email ? `זמינה עם חשבון Google של <span dir="ltr">${esc(a.email)}</span>` : 'יש להגדיר מייל לחשבון'}</div>
                             <div class="am-hint">הכניסה עם Google עובדת לפי המייל של החשבון בלבד.</div>
                         </div>
                         <form class="am-field am-pass"><label>${a.hasPassword ? 'שינוי סיסמת החשבון' : 'הגדרת סיסמה לחשבון'}</label>
-                            ${a.hasPassword ? '' : '<div class="am-hint">כרגע נכנסים לחשבון רק עם Google. סיסמה מאפשרת להיכנס גם עם שם המשתמש או המייל.</div>'}
+                            ${a.hasPassword ? '' : '<div class="am-hint">כרגע נכנסים לחשבון רק עם Google. סיסמה מאפשרת להיכנס גם עם המייל או הטלפון.</div>'}
                             <div class="am-row">
                                 ${a.hasPassword ? '<input class="simple-input" type="password" name="current" placeholder="סיסמה נוכחית" autocomplete="current-password" required>' : ''}
                                 <input class="simple-input" type="password" name="password" placeholder="סיסמה חדשה" autocomplete="new-password" minlength="4" required>
@@ -1103,10 +1152,10 @@
             prof.onsubmit = e => {
                 e.preventDefault();
                 act(prof.querySelector('button'), async () => {
-                    const r = await api('profile', 'POST', { displayName: prof.displayName.value.trim() });
+                    const r = await api('profile', 'POST', { displayName: prof.displayName.value.trim(), phone: prof.phone.value.trim() });
                     server.account = r.account;
                     render();
-                    msg('השם עודכן', 'success');
+                    msg('הפרטים עודכנו', 'success');
                 });
             };
 
