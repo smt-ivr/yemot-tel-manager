@@ -612,6 +612,23 @@
         store.del(localStorage, 'ym_token');
     }
 
+    // במצב "בלי חשבון": קישור במסך ההתחברות של ימות לחזרה לכניסה לחשבון / Google
+    function addGateLink() {
+        const box = document.querySelector('#login-screen .login-body');
+        if (!box || document.getElementById('gateLink')) return;
+        const b = document.createElement('button');
+        b.id = 'gateLink';
+        b.type = 'button';
+        b.className = 'gate-skip gate-back-link';
+        b.innerHTML = '<i class="fas fa-cloud"></i> כניסה לחשבון או עם Google';
+        b.onclick = () => {
+            store.del(localStorage, LOCAL_MODE_KEY);
+            store.set(sessionStorage, 'ytm_show_gate', '1');
+            location.reload();
+        };
+        box.appendChild(b);
+    }
+
     function showSystemsHint() {
         if (typeof showStatus === 'function') showStatus('הוסף את המערכת הראשונה לחשבון שלך', 'info');
     }
@@ -634,7 +651,7 @@
             store.del(sessionStorage, 'ytm_show_gate');
             await showGate();
         }
-        if (!server) return;
+        if (!server) { addGateLink(); return; }
         document.body.classList.add('ytm-cloud');
 
         // המערכת הפעילה פגה? מחדשים עם הסיסמה השמורה לפני הטעינה

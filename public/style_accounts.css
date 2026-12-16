@@ -104,3 +104,5 @@ body.ytm-cloud #login-screen .login-body::before {
     content: "המערכת והסיסמה יישמרו בחשבון שלך, להתחברות מחדש אוטומטית";
     display: block; font-size: 0.75rem; color: #64748b; margin: -6px 0 12px; text-align: center;
 }
+.gate-back-link { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; text-decoration: none; color: #2563eb; font-weight: 600; font-size: 0.85rem; }
+.gate-back-link:hover { color: #1d4ed8; text-decoration: underline; }
