@@ -3,17 +3,16 @@ let currentConfData = {};
 
 // פונקציית החלפת הטאבים במסך הראשי
 window.switchDashboardTab = function(tab) {
+    const views = { fm: ['fm-view', 'flex'], conf: ['conf-view', 'flex'], tz: ['tz-view', 'flex'] };
+    if (!views[tab]) tab = 'fm';
     document.querySelectorAll('.tab-item').forEach(el => el.classList.remove('active'));
-    
-    if(tab === 'fm') {
-        document.getElementById('tab-fm').classList.add('active');
-        document.getElementById('fm-view').style.display = 'flex';
-        document.getElementById('conf-view').style.display = 'none';
-    } else {
-        document.getElementById('tab-conf').classList.add('active');
-        document.getElementById('fm-view').style.display = 'none';
-        document.getElementById('conf-view').style.display = 'flex';
-    }
+    const t = document.getElementById('tab-' + tab);
+    if (t) t.classList.add('active');
+    Object.entries(views).forEach(([k, [id, disp]]) => {
+        const v = document.getElementById(id);
+        if (v) v.style.display = k === tab ? disp : 'none';
+    });
+    if (tab === 'tz' && window.ytmTzintukShow) window.ytmTzintukShow();
 };
 
 // נקרא אוטומטית בכל רענון של ה-Polling מתוך logic_listeners.js

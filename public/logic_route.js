@@ -2,6 +2,7 @@
 //  כתובת שמשקפת את המקום באתר, כדי שרענון (או שליחת קישור) יחזיר לאותו מקום
 //    #/<מספר מערכת>/files/<נתיב התיקייה>    סייר הקבצים
 //    #/<מספר מערכת>/conf                    חדר ועידה
+//    #/<מספר מערכת>/tzintuk                 צינתוקים
 //  כפתורי "אחורה" ו"קדימה" בדפדפן עוברים בין התיקיות.
 // =====================================================================
 (function () {
@@ -14,6 +15,7 @@
         if (!parts.length) return null;
         const r = { system: parts[0], tab: 'fm', path: '/' };
         if (parts[1] === 'conf') r.tab = 'conf';
+        else if (parts[1] === 'tzintuk') r.tab = 'tz';
         else if (parts[1] === 'files') r.path = '/' + parts.slice(2).join('/');
         return r;
     }
@@ -22,6 +24,7 @@
         if (!system) return '';
         const enc = s => encodeURIComponent(s).replace(/%40/g, '@');
         if (tab === 'conf') return `#/${enc(system)}/conf`;
+        if (tab === 'tz') return `#/${enc(system)}/tzintuk`;
         const segs = String(path || '/').split('/').filter(Boolean).map(enc);
         return `#/${enc(system)}/files${segs.length ? '/' + segs.join('/') : ''}`;
     }
@@ -61,14 +64,14 @@
         window.initFileManager = async function (token) {
             const r = window.ytmRoute;
             const sys = currentSystem();
-            if (r && (!sys || r.system === sys) && (r.path !== '/' || r.tab === 'conf')) {
+            if (r && (!sys || r.system === sys) && (r.path !== '/' || r.tab !== 'fm')) {
                 if (!token) return;
                 FM_CONFIG.token = token;
                 if (typeof loadTranslationsFile === 'function') await loadTranslationsFile();
                 restoring = true;
                 loadDirectory(r.path);
                 restoring = false;
-                if (r.tab === 'conf' && window.switchDashboardTab) window.switchDashboardTab('conf');
+                if (r.tab !== 'fm' && window.switchDashboardTab) window.switchDashboardTab(r.tab);
                 return;
             }
             return origInit(token);
@@ -88,7 +91,7 @@
     const origTab = window.switchDashboardTab;
     if (origTab) {
         window.switchDashboardTab = function (tab) {
-            currentTab = tab === 'conf' ? 'conf' : 'fm';
+            currentTab = (tab === 'conf' || tab === 'tz') ? tab : 'fm';
             const r = origTab.apply(this, arguments);
             write(true);
             return r;
@@ -101,8 +104,8 @@
         const sys = currentSystem();
         if (sys && r.system !== sys) { location.reload(); return; }
         restoring = true;
-        if (r.tab === 'conf') {
-            if (window.switchDashboardTab) window.switchDashboardTab('conf');
+        if (r.tab !== 'fm') {
+            if (currentTab !== r.tab && window.switchDashboardTab) window.switchDashboardTab(r.tab);
         } else {
             if (currentTab !== 'fm' && window.switchDashboardTab) window.switchDashboardTab('fm');
             if (typeof FM_CONFIG !== 'undefined' && FM_CONFIG.token && FM_CONFIG.currentPath !== r.path) loadDirectory(r.path);

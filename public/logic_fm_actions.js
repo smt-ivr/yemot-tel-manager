@@ -72,6 +72,8 @@
         setTimeout(() => { t.classList.add('out'); setTimeout(() => t.remove(), 300); }, type === 'error' ? 6000 : 3000);
     }
     window.fmToast = toast;
+    window.fmDialog = (...a) => dialog(...a);
+    window.fmConfirm = (...a) => confirmDialog(...a);
 
     async function run(label, fn) {
         const loader = document.getElementById('fmLoader');

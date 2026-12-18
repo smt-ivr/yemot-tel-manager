@@ -9,6 +9,7 @@
     <link rel="stylesheet" href="style_files.css">
     <link rel="stylesheet" href="style_fm_actions.css">
     <link rel="stylesheet" href="style_accounts.css">
+    <link rel="stylesheet" href="style_tzintuk.css">
     <link rel="stylesheet" href="style_mobile.css">
     <link href="https://fonts.googleapis.com/css2?family=Assistant:wght@400;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
@@ -120,7 +121,7 @@
                     <img src="smt.png" alt="SMT Logo" class="header-logo-img" draggable="false" oncontextmenu="return false;">
                     <div class="brand-text">
                         <span class="main-title">ניהול מערכת טלפונית</span>
-                        <span class="sub-title">פותח ע"י S.M.T | גירסא: V1.8</span>
+                        <span class="sub-title">פותח ע"י S.M.T | גירסא: V1.9</span>
                     </div>
                 </div>
             </div>
@@ -164,6 +165,7 @@
                 <div class="card-header-tabs">
                     <div id="tab-fm" class="tab-item active" onclick="if(window.switchDashboardTab) switchDashboardTab('fm')"><i class="fas fa-folder-open"></i> סייר קבצים</div>
                     <div id="tab-conf" class="tab-item" onclick="if(window.switchDashboardTab) switchDashboardTab('conf')"><i class="fas fa-users"></i> חדר ועידה</div>
+                    <div id="tab-tz" class="tab-item" onclick="if(window.switchDashboardTab) switchDashboardTab('tz')"><i class="fas fa-bell"></i> צינתוקים</div>
                 </div>
                 
                 <div id="fm-view" class="card-body" style="display: flex;">
@@ -183,6 +185,8 @@
                         <div class="fm-grid" id="fmContainer"></div>
                     </div>
                 </div>
+
+                <div id="tz-view" class="card-body tz-view" style="display: none;"></div>
 
                 <div id="conf-view" class="card-body" style="display: none; padding: 15px; background: #fdfdfd; overflow-y: auto;">
                     <div class="ymgr-toolbar" style="margin-bottom: 15px; border-radius: 6px; border: 1px solid #eee;">
@@ -327,6 +331,7 @@
     <script src="logic_fm_actions.js"></script>
     <script src="logic_listeners.js"></script>
     <script src="logic_conf.js"></script>
+    <script src="logic_tzintuk.js"></script>
     <script src="logic_route.js"></script>
     <script src="logic_admin.js"></script>
     <script>
