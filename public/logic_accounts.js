@@ -122,6 +122,8 @@
         const id = String(userData.mainDid || window.lastLoginUsername || token.split(':')[0]);
         const password = window.lastLoginPassword || null;
         window.lastLoginPassword = null;
+        // לכניסה לאתר ימות במצב דפדפן (נשמר ללשונית זו בלבד)
+        if (password && !server) store.set(sessionStorage, 'ytm_site_pw_' + id, password);
         const name = userData.name || '';
 
         if (server) {
@@ -568,6 +570,7 @@
                             <button class="acc-remove" type="button" data-remove="${esc(a.id)}" title="הסר מהרשימה"><i class="fas fa-xmark"></i></button>
                         </div>`).join('') || '<div class="acc-empty">אין עדיין מערכות</div>'}
                 </div>
+                ${cur ? `<button class="acc-add acc-site" type="button"><i class="fas fa-arrow-up-right-from-square"></i> כניסה לאתר ימות - ${esc(cur.name || cur.id)}</button>` : ''}
                 <button class="acc-add" type="button"><i class="fas fa-plus"></i> הוסף מערכת</button>
                 <div class="acc-menu-foot">
                     ${server
@@ -578,7 +581,9 @@
             </div>`;
 
         wrap.querySelector('.acc-current').onclick = e => { e.stopPropagation(); menuOpen ? closeMenu() : openMenu(); };
-        wrap.querySelector('.acc-add').onclick = e => { e.stopPropagation(); addAccount(); };
+        wrap.querySelector('.acc-add:not(.acc-site)').onclick = e => { e.stopPropagation(); addAccount(); };
+        const site = wrap.querySelector('.acc-site');
+        if (site) site.onclick = e => { e.stopPropagation(); closeMenu(); window.ytmOpenYemotSite(); };
         wrap.querySelectorAll('.acc-pick').forEach(b => b.onclick = e => { e.stopPropagation(); switchTo(b.dataset.id); });
         wrap.querySelectorAll('.acc-remove').forEach(b => b.onclick = e => { e.stopPropagation(); removeAccount(b.dataset.remove); });
         wrap.querySelectorAll('.acc-link').forEach(b => b.onclick = e => {
@@ -1395,6 +1400,50 @@
         render();
         if (missingPw()) setTimeout(() => { const f = ov.querySelector('.am-sys.nopw'); if (f) f.scrollIntoView({ block: 'nearest' }); }, 50);
     }
+
+    // ---------- כניסה לאתר הניהול של ימות (login.php) בלי להקליד מספר וסיסמה ----------
+    window.ytmOpenYemotSite = async function (id) {
+        const acc = id ? all().find(a => a.id === id) : current();
+        const toast = (m, t) => window.fmToast ? window.fmToast(m, t) : alert(m);
+        if (!acc) return toast('לא נבחרה מערכת', 'error');
+        // פותחים חלון מיד (לפני הבקשה לשרת) כדי שהדפדפן לא יחסום אותו
+        const name = 'ym_site_' + Date.now();
+        const w = window.open('', name);
+        if (w) {
+            try {
+                w.document.write('<!doctype html><meta charset="utf-8"><title>מתחבר לימות...</title><body style="font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:90vh;color:#475569;direction:rtl">מתחבר לאתר ימות המשיח...</body>');
+            } catch (e) { /* ignore */ }
+        }
+        let password = null;
+        try {
+            if (server) password = (await api('systems/' + encodeURIComponent(acc.id) + '/site-login', 'POST')).password;
+            else password = store.get(sessionStorage, 'ytm_site_pw_' + acc.id);
+        } catch (e) {
+            if (w) w.close();
+            if (e.data && e.data.code === 'no_password') {
+                if (confirm('לא שמורה סיסמה למערכת ' + (acc.name || acc.id) + '.\nלכניסה לאתר ימות בלי הקלדה צריך לשמור את סיסמת המערכת בחשבון.\n\nלפתוח את ניהול החשבון?')) openManager();
+                return;
+            }
+            return toast('לא ניתן להיכנס: ' + e.message, 'error');
+        }
+        if (!password) {
+            if (w) w.close();
+            return toast('הסיסמה של המערכת לא ידועה. התחברו עם מספר וסיסמה, או שמרו את המערכת בחשבון', 'error');
+        }
+        const form = document.createElement('form');
+        form.method = 'post';
+        form.action = 'https://www.call2all.co.il/ym/login.php';
+        form.target = w ? name : '_blank';
+        form.style.display = 'none';
+        [['user', acc.id], ['password', password]].forEach(([k, v]) => {
+            const i = document.createElement('input');
+            i.type = 'hidden'; i.name = k; i.value = v;
+            form.appendChild(i);
+        });
+        document.body.appendChild(form);
+        form.submit();
+        form.remove();
+    };
 
     window.accountsApi = api;
     window.accountsImpersonate = impersonate;

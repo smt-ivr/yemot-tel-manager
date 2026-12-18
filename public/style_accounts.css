@@ -308,3 +308,13 @@ body.ytm-picking { overflow: hidden; }
 @media (max-width: 520px) { .sp-st { display: none; } .sp-item { padding: 11px 12px; } }
 #mfa-modal { z-index: 6000; }
 #system-picker .login-box { height: auto !important; min-height: 0 !important; }
+
+/* כפתור כניסה לאתר ימות */
+.ym-site-btn {
+    background: #eff6ff; border: 1px solid #bfdbfe; color: #1d4ed8; height: 32px; padding: 0 10px;
+    border-radius: 6px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
+    font-family: inherit; font-size: 0.8rem; font-weight: 600; flex-shrink: 0; white-space: nowrap; transition: .2s;
+}
+.ym-site-btn:hover { background: #dbeafe; color: #1e3a8a; }
+.acc-site { color: #1d4ed8 !important; }
+@media (max-width: 768px) { .ym-site-btn { width: 32px; padding: 0; justify-content: center; } .ym-site-btn span { display: none; } }

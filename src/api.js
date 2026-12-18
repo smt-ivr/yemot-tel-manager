@@ -18,7 +18,7 @@
 //   PUT    /api/systems                 {number, name?, password?, token?}   (נקרא אחרי התחברות באתר)
 //   POST   /api/systems/add             {number, password, name?}  או  {token, name?}
 //   DELETE /api/systems/:number
-//   POST   /api/systems/:number/(relogin|used|expired|password|name|token)
+//   POST   /api/systems/:number/(relogin|used|expired|password|name|token|site-login)
 //
 // מנהל (role=admin)
 //   GET    /api/admin/stats | /api/admin/users?q= | /api/admin/users/:id
@@ -551,7 +551,7 @@ export async function handleApi(request, env, path) {
         return json({ ok: true, system: publicSystem(r.row) });
     }
 
-    const m = path.match(/^\/api\/systems\/([^/]+)(?:\/(relogin|used|expired|password|name|token))?$/);
+    const m = path.match(/^\/api\/systems\/([^/]+)(?:\/(relogin|used|expired|password|name|token|site-login))?$/);
     if (m) {
         const number = decodeURIComponent(m[1]);
         const action = m[2];
@@ -561,6 +561,11 @@ export async function handleApi(request, env, path) {
         if (!action && method === 'DELETE') {
             await env.DB.prepare('DELETE FROM ytm_systems WHERE id = ?').bind(row.id).run();
             return json({ ok: true });
+        }
+        // פרטים לכניסה לאתר הניהול של ימות (login.php) בלי להקליד
+        if (action === 'site-login' && method === 'POST') {
+            if (!row.password) return fail('לא נשמרה סיסמה למערכת זו. אפשר להוסיף אותה בניהול החשבון', 409, { code: 'no_password' });
+            return json({ ok: true, user: row.system_number, password: row.password });
         }
         if (action === 'used' && method === 'POST') {
             await env.DB.prepare(`UPDATE ytm_systems SET last_used_at = datetime('now') WHERE id = ?`).bind(row.id).run();
