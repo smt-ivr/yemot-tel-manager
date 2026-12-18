@@ -9,9 +9,11 @@
 //   POST   /api/resend-verify   {login, password}
 //   POST   /api/forgot          {email}   שליחת קישור איפוס
 //   POST   /api/reset           {token, password}               -> {session}
+//   POST   /api/key             {key}     כניסה בקישור ישיר     -> {session}
 //
 // חשבון מחובר (Authorization: Bearer <session>)
 //   GET    /api/me                                    -> {account, systems}
+//   GET/POST/DELETE /api/login-link   קישור כניסה ישיר לחשבון: מצב / יצירה (מחליף קודם) / ביטול
 //   POST   /api/logout | /api/profile {displayName, phone} | /api/email {email} | /api/password {current?, password}
 //   PUT    /api/systems                 {number, name?, password?, token?}   (נקרא אחרי התחברות באתר)
 //   POST   /api/systems/add             {number, password, name?}  או  {token, name?}
@@ -419,6 +421,22 @@ export async function handleApi(request, env, path) {
         return json({ ok: true, session });
     }
 
+    // כניסה בקישור ישיר (?key=). הקישור נשאר תקף עד שמבטלים או יוצרים חדש
+    if (path === '/api/key' && method === 'POST') {
+        const key = (await readBody(request)).key;
+        if (typeof key !== 'string' || !/^[0-9a-f]{64}$/.test(key)) return fail('הקישור לא תקין', 410);
+        const t = await env.DB.prepare(
+            `SELECT * FROM ytm_email_tokens WHERE token = ? AND kind = 'link' AND used_at IS NULL AND expires_at > datetime('now')`
+        ).bind(key).first();
+        if (!t) return fail('קישור הכניסה בוטל או שפג תוקפו', 410);
+        const acc = await env.DB.prepare('SELECT * FROM ytm_accounts WHERE id = ?').bind(t.account_id).first();
+        if (!acc) return fail('החשבון לא נמצא', 404);
+        if (acc.status === 'blocked') return fail('החשבון חסום. לפרטים פנו למנהל האתר', 403, { code: 'blocked' });
+        await env.DB.prepare(`UPDATE ytm_accounts SET last_login_at = datetime('now') WHERE id = ?`).bind(acc.id).run();
+        const session = await createSession(env, acc.id, request);
+        return json({ ok: true, session });
+    }
+
     // ---------- דורש הזדהות ----------
     const acc = await authenticate(request, env);
     if (!acc) return fail('יש להתחבר לחשבון', 401);
@@ -431,6 +449,25 @@ export async function handleApi(request, env, path) {
     if (path === '/api/logout' && method === 'POST') {
         await env.DB.prepare('DELETE FROM ytm_sessions WHERE token = ?').bind(acc.session_token).run();
         return json({ ok: true });
+    }
+
+    if (path === '/api/login-link') {
+        const active = () => env.DB.prepare(
+            `SELECT created_at FROM ytm_email_tokens WHERE account_id = ? AND kind = 'link' AND used_at IS NULL AND expires_at > datetime('now') ORDER BY created_at DESC LIMIT 1`
+        ).bind(acc.id).first();
+        if (method === 'GET') {
+            const a = await active();
+            return json({ ok: true, active: !!a, createdAt: a ? a.created_at : null });
+        }
+        // קישור אחד פעיל: יצירה מבטלת את הקודם
+        await env.DB.prepare(`UPDATE ytm_email_tokens SET used_at = datetime('now') WHERE account_id = ? AND kind = 'link' AND used_at IS NULL`).bind(acc.id).run();
+        if (method === 'DELETE') return json({ ok: true });
+        if (method === 'POST') {
+            const key = randomToken();
+            await env.DB.prepare('INSERT INTO ytm_email_tokens (token, account_id, kind, email, expires_at) VALUES (?, ?, ?, ?, ?)')
+                .bind(key, acc.id, 'link', acc.email || '', sqlDate(new Date(Date.now() + 5 * 365 * 86400000))).run();
+            return json({ ok: true, url: `${await siteFor(env, request)}?key=${key}` });
+        }
     }
 
     if (path === '/api/me' && method === 'GET') {

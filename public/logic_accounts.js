@@ -703,12 +703,22 @@
     // קישורים מהמייל: ?verify=... או ?reset=...
     async function handleMailLink() {
         const q = new URLSearchParams(location.search);
-        const verify = q.get('verify'), reset = q.get('reset');
-        if (!verify && !reset) return null;
-        q.delete('verify'); q.delete('reset');
+        const verify = q.get('verify'), reset = q.get('reset'), key = q.get('key');
+        if (!verify && !reset && !key) return null;
+        q.delete('verify'); q.delete('reset'); q.delete('key');
         const rest = q.toString();
         history.replaceState(null, '', location.pathname + (rest ? '?' + rest : '') + location.hash);
         if (reset) return { mode: 'reset', resetToken: reset };
+        if (key) {
+            try {
+                const r = await api('key', 'POST', { key });
+                store.set(localStorage, SESSION_KEY, r.session);
+                store.del(localStorage, LOCAL_MODE_KEY);
+                return null;
+            } catch (e) {
+                return { mode: 'login', notice: e.message, noticeType: 'error' };
+            }
+        }
         try {
             const r = await api('verify', 'POST', { token: verify });
             if (r.session) {
@@ -1021,6 +1031,15 @@
                                 <button class="am-btn" type="submit"><i class="fas fa-check"></i><span>שמור</span></button>
                             </div>
                         </form>
+                        <div class="am-field am-link"><label>קישור כניסה ישיר</label>
+                            <div class="am-hint">קישור שנכנס לחשבון מיד בלי סיסמה. מי שמחזיק בו נכנס לחשבון, לכן שמרו אותו בפרטיות. יצירת קישור חדש מבטלת את הקודם.</div>
+                            <div class="am-row am-link-out" hidden><input class="simple-input" dir="ltr" readonly></div>
+                            <div class="am-row">
+                                <button type="button" class="am-btn" data-acc="link-new"><i class="fas fa-link"></i><span>צור קישור חדש</span></button>
+                                <button type="button" class="am-btn" data-acc="link-copy" hidden><i class="fas fa-copy"></i><span>העתק</span></button>
+                                <button type="button" class="am-btn danger" data-acc="link-del" hidden><i class="fas fa-ban"></i><span>בטל קישור</span></button>
+                            </div>
+                        </div>
                         <div class="am-foot">
                             <button type="button" class="am-btn danger" data-acc="signout"><i class="fas fa-right-from-bracket"></i><span>התנתק מהחשבון</span></button>
                         </div>
@@ -1184,8 +1203,44 @@
             ov.querySelectorAll('[data-acc]').forEach(b => b.onclick = () => {
                 const a = b.dataset.acc;
                 if (a === 'signout') { return window.accountsLogoutCurrent(); }
+                const out = ov.querySelector('.am-link-out');
+                const inp = out.querySelector('input');
+                if (a === 'link-new') {
+                    if (linkActive && !confirm('ליצור קישור חדש? הקישור הקודם יפסיק לעבוד.')) return;
+                    return act(b, async () => {
+                        const r = await api('login-link', 'POST');
+                        inp.value = r.url; out.hidden = false; linkActive = true; linkUi();
+                        inp.select();
+                        try { await navigator.clipboard.writeText(r.url); msg('הקישור נוצר והועתק', 'success'); }
+                        catch (e) { msg('הקישור נוצר', 'success'); }
+                    });
+                }
+                if (a === 'link-copy') {
+                    inp.select();
+                    return navigator.clipboard.writeText(inp.value).then(() => msg('הועתק', 'success'), () => document.execCommand('copy'));
+                }
+                if (a === 'link-del') {
+                    if (!confirm('לבטל את קישור הכניסה הישיר?')) return;
+                    return act(b, async () => {
+                        await api('login-link', 'DELETE');
+                        inp.value = ''; out.hidden = true; linkActive = false; linkUi();
+                        msg('הקישור בוטל', 'success');
+                    });
+                }
             });
+            linkUi();
         }
+
+        let linkActive = false;
+        function linkUi() {
+            const del = ov.querySelector('[data-acc="link-del"]');
+            if (!del) return;
+            del.hidden = !linkActive;
+            const inp = ov.querySelector('.am-link-out input');
+            ov.querySelector('[data-acc="link-copy"]').hidden = !(inp && inp.value);
+            ov.querySelector('[data-acc="link-new"] span').textContent = linkActive ? 'צור קישור חדש' : 'צור קישור';
+        }
+        api('login-link').then(r => { linkActive = !!r.active; linkUi(); }).catch(() => {});
 
         render();
         if (missingPw()) setTimeout(() => { const f = ov.querySelector('.am-sys.nopw'); if (f) f.scrollIntoView({ block: 'nearest' }); }, 50);
