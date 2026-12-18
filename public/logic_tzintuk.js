@@ -52,13 +52,19 @@
         v.innerHTML = loader('טוען את רשימות הצינתוקים...');
         try {
             const r = await tzm('getlists');
-            state.lists = (r.lists || []).map(l => ({ name: String(l.listName), subscribers: +l.subscribers || 0 }));
+            state.lists = (r.lists || []).map(mapList);
             state.loaded = true;
             renderLists();
         } catch (e) {
             v.innerHTML = `<div class="tz-wrap">${header()}<div class="tz-empty error"><i class="fas fa-triangle-exclamation"></i><b>לא ניתן לטעון את הרשימות</b><span>${esc(e.message)}</span><button class="am-btn" data-tz="reload"><i class="fas fa-rotate"></i><span>נסה שוב</span></button></div></div>`;
             bindCommon();
         }
+    }
+
+    function mapList(l) {
+        const subscribers = +l.subscribers || 0;
+        const blocked = +l.blocked || 0;
+        return { name: String(l.listName), subscribers, blocked, active: l.active != null ? +l.active || 0 : subscribers - blocked };
     }
 
     function loader(t) { return `<div class="tz-loading"><i class="fas fa-circle-notch fa-spin"></i> ${esc(t)}</div>`; }
@@ -78,12 +84,15 @@
         const v = view();
         const lists = state.lists || [];
         const total = lists.reduce((a, l) => a + l.subscribers, 0);
+        const totalBlocked = lists.reduce((a, l) => a + l.blocked, 0);
         v.innerHTML = `<div class="tz-wrap">
             ${header()}
             ${lists.length ? `
             <div class="tz-stats">
                 <div><b>${lists.length}</b><span>רשימות</span></div>
                 <div><b>${total.toLocaleString('he-IL')}</b><span>רשומים בסך הכל</span></div>
+                <div class="ok"><b>${(total - totalBlocked).toLocaleString('he-IL')}</b><span>פעילים</span></div>
+                <div class="blk"><b>${totalBlocked.toLocaleString('he-IL')}</b><span>חסומים</span></div>
             </div>
             <div class="tz-lists">
                 ${lists.map(l => `
@@ -91,6 +100,10 @@
                     <div class="tz-card-top">
                         <div class="tz-card-name"><i class="fas fa-list-ul"></i><b>${esc(l.name)}</b></div>
                         <div class="tz-count"><b>${l.subscribers.toLocaleString('he-IL')}</b><span>רשומים</span></div>
+                    </div>
+                    <div class="tz-split">
+                        <span class="ok"><i class="fas fa-circle-check"></i> ${l.active.toLocaleString('he-IL')} פעילים</span>
+                        <span class="blk ${l.blocked ? '' : 'zero'}"><i class="fas fa-ban"></i> ${l.blocked.toLocaleString('he-IL')} חסומים</span>
                     </div>
                     <div class="tz-card-actions">
                         <button class="am-btn primary" data-a="send"><i class="fas fa-paper-plane"></i><span>שלח צינתוק</span></button>
@@ -176,34 +189,46 @@
         try { [r] = await Promise.all([tzm('getlistEnteres', list), loadNames()]); }
         catch (e) { v.querySelector('.tz-loading').outerHTML = `<div class="tz-empty error"><i class="fas fa-triangle-exclamation"></i><span>${esc(e.message)}</span></div>`; return; }
         if (state.view !== 'members' || state.list !== list) return;
-        const rows = (r.enteres || []).map(e => ({ phone: String(e.phone || ''), name: e.name || state.names.map[String(e.phone)] || '' }));
+        const blockedSet = new Set((Array.isArray(r.blocked) ? r.blocked : []).map(x => String(x.phone || x)));
+        const rows = (r.enteres || []).map(e => ({ phone: String(e.phone || ''), name: e.name || state.names.map[String(e.phone)] || '', blocked: e.active === false || blockedSet.has(String(e.phone)) }));
+        blockedSet.forEach(p => { if (!rows.some(x => x.phone === p)) rows.push({ phone: p, name: state.names.map[p] || '', blocked: true }); });
+        const nBlocked = rows.filter(x => x.blocked).length;
         v.innerHTML = `<div class="tz-wrap">
             ${subHeader('רשומים לרשימה', 'fa-users', `
                 <button class="am-btn" data-m="copy" title="העתקת המספרים"><i class="fas fa-copy"></i><span>העתק</span></button>
                 <button class="am-btn" data-m="csv" title="ייצוא לאקסל"><i class="fas fa-file-csv"></i><span>ייצוא</span></button>`)}
             <div class="tz-toolbar">
                 <div class="tz-search"><i class="fas fa-magnifying-glass"></i><input class="simple-input" placeholder="חיפוש לפי מספר או שם" data-m="q"></div>
-                <span class="tz-total">${(+r.countSubscribers || rows.length).toLocaleString('he-IL')} רשומים</span>
+                <div class="tz-chips">
+                    <button class="tz-chip active" data-st="">הכל <b>${rows.length.toLocaleString('he-IL')}</b></button>
+                    <button class="tz-chip" data-st="active"><i class="fas fa-circle-check"></i> פעילים <b>${(rows.length - nBlocked).toLocaleString('he-IL')}</b></button>
+                    <button class="tz-chip" data-st="blocked"><i class="fas fa-ban"></i> חסומים <b>${nBlocked.toLocaleString('he-IL')}</b></button>
+                </div>
             </div>
             ${rows.length ? `<div class="tz-table-wrap"><table class="tz-table">
-                <thead><tr><th>#</th><th>טלפון</th><th>שם</th><th></th></tr></thead>
-                <tbody>${rows.map((x, i) => `<tr data-p="${esc(x.phone)}" data-s="${esc((x.phone + ' ' + x.name).toLowerCase())}">
+                <thead><tr><th>#</th><th>טלפון</th><th>שם</th><th>מצב</th><th></th></tr></thead>
+                <tbody>${rows.map((x, i) => `<tr data-p="${esc(x.phone)}" data-st="${x.blocked ? 'blocked' : 'active'}" data-s="${esc((x.phone + ' ' + x.name).toLowerCase())}" class="${x.blocked ? 'is-blocked' : ''}">
                     <td class="tz-num">${i + 1}</td><td dir="ltr" class="tz-phone">${esc(fmtPhone(x.phone))}</td>
                     <td class="tz-name">${x.name ? esc(x.name) : '<span class="muted">—</span>'}</td>
+                    <td>${x.blocked ? '<span class="tz-op remove"><i class="fas fa-ban"></i> חסום</span>' : '<span class="tz-op add"><i class="fas fa-circle-check"></i> פעיל</span>'}</td>
                     <td class="tz-row-act"><button class="tz-icon" data-m="name" title="עריכת שם"><i class="fas fa-pen"></i></button></td></tr>`).join('')}
                 </tbody></table></div>` : '<div class="tz-empty"><i class="fas fa-user-slash"></i><b>הרשימה ריקה</b></div>'}
             <div class="tz-note"><i class="fas fa-circle-info"></i> השמות נשמרים בקובץ PhonesName.ini בשלוחה הראשית ומוצגים גם באתר של ימות.</div>
         </div>`;
         bindCommon();
         const q = v.querySelector('[data-m=q]');
-        if (q) q.oninput = () => {
-            const t = q.value.trim().toLowerCase().replace(/-/g, '');
-            v.querySelectorAll('.tz-table tbody tr').forEach(tr => { tr.style.display = !t || tr.dataset.s.replace(/-/g, '').includes(t) ? '' : 'none'; });
+        let st = '';
+        const applyF = () => {
+            const t = q ? q.value.trim().toLowerCase().replace(/-/g, '') : '';
+            v.querySelectorAll('.tz-table tbody tr').forEach(tr => { tr.style.display = (!t || tr.dataset.s.replace(/-/g, '').includes(t)) && (!st || tr.dataset.st === st) ? '' : 'none'; });
         };
+        if (q) q.oninput = applyF;
+        v.querySelectorAll('[data-st]').forEach(c => { if (c.tagName !== 'BUTTON') return; c.onclick = () => { v.querySelectorAll('button[data-st]').forEach(x => x.classList.toggle('active', x === c)); st = c.dataset.st; applyF(); }; });
         const copy = v.querySelector('[data-m=copy]');
-        if (copy) copy.onclick = () => navigator.clipboard.writeText(rows.map(x => x.phone).join('\n')).then(() => toast('הועתקו ' + rows.length + ' מספרים'), () => toast('ההעתקה נכשלה', 'error'));
+        const shown = () => rows.filter(x => !st || (st === 'blocked') === x.blocked);
+        if (copy) copy.onclick = () => { const l = shown(); navigator.clipboard.writeText(l.map(x => x.phone).join('\n')).then(() => toast('הועתקו ' + l.length + ' מספרים'), () => toast('ההעתקה נכשלה', 'error')); };
         const csv = v.querySelector('[data-m=csv]');
-        if (csv) csv.onclick = () => download(`tzintuk-${list}.csv`, [['טלפון', 'שם'], ...rows.map(x => [x.phone, x.name])]);
+        if (csv) csv.onclick = () => download(`tzintuk-${list}.csv`, [['טלפון', 'שם', 'מצב'], ...shown().map(x => [x.phone, x.name, x.blocked ? 'חסום' : 'פעיל'])]);
         v.querySelectorAll('[data-m=name]').forEach(b => b.onclick = async () => {
             const tr = b.closest('tr');
             const phone = tr.dataset.p;
@@ -298,9 +323,49 @@
         } catch (e) { toast('האיפוס נכשל: ' + e.message, 'error'); }
     }
 
+    // ---------- זיהויים מאושרים ----------
+    const localNum = n => { n = String(n || '').trim(); return n.startsWith('+972') ? '0' + n.slice(4) : n; };
+    let callerCache = null;
+    async function approvedCallerIds() {
+        if (callerCache && callerCache.token === TOKEN()) return callerCache.ids;
+        let ids = [];
+        try {
+            const r = await call('GetApprovedCallerIDs', {});
+            const c = r.call || {};
+            const main = localNum(c.mainDid);
+            const seen = new Set();
+            const add = (n, label) => { n = localNum(n); if (n && !seen.has(n)) { seen.add(n); ids.push({ n, label }); } };
+            if (main) { seen.add(main); ids.main = main; }
+            (c.secondaryDids || []).forEach(n => add(n, 'מספר משני'));
+            (c.callerIds || []).forEach(n => add(n, 'זיהוי מאושר'));
+        } catch (e) { /* אין הרשאה או שגיאה - נשאר שדה חופשי */ }
+        callerCache = { token: TOKEN(), ids };
+        return ids;
+    }
+
+    // מספרי הרשימות לפי מצב (פעילים / חסומים), עם מטמון לחלון הנוכחי
+    async function listPhones(names, which) {
+        const out = new Set();
+        for (const n of names) {
+            if (!state.entries) state.entries = {};
+            if (!state.entries[n]) {
+                const r = await tzm('getlistEnteres', n);
+                const ph = x => String(x.phone || x);
+                const blocked = Array.isArray(r.blocked) ? r.blocked.map(ph) : (r.enteres || []).filter(e => e.active === false).map(ph);
+                const active = Array.isArray(r.active) ? r.active.map(ph) : (r.enteres || []).filter(e => e.active !== false).map(ph);
+                state.entries[n] = { active, blocked };
+            }
+            const e = state.entries[n];
+            if (which !== 'blocked') e.active.forEach(p => out.add(p));
+            if (which !== 'active') e.blocked.forEach(p => out.add(p));
+        }
+        return Array.from(out);
+    }
+
     // ---------- שליחת צינתוק ----------
     async function sendDialog(preselected) {
-        if (!state.lists) { try { const r = await tzm('getlists'); state.lists = (r.lists || []).map(l => ({ name: String(l.listName), subscribers: +l.subscribers || 0 })); } catch (e) { state.lists = []; } }
+        if (!state.lists) { try { const r = await tzm('getlists'); state.lists = (r.lists || []).map(mapList); } catch (e) { state.lists = []; } }
+        state.entries = {};
         const lists = state.lists;
         const ov = document.createElement('div');
         ov.className = 'fm-modal fm-dialog tz-send';
@@ -309,13 +374,19 @@
                 <div class="fm-modal-header"><h3><i class="fas fa-paper-plane"></i> שליחת צינתוק</h3><button class="close-modal-btn" data-x><i class="fas fa-times"></i></button></div>
                 <div class="fm-modal-body">
                     <div class="am-seg tz-seg">
-                        <button type="button" class="active" data-mode="lists"><i class="fas fa-list-ul"></i> לרשימות (חינם)</button>
+                        <button type="button" class="active" data-mode="lists"><i class="fas fa-list-ul"></i> לרשימות צינתוקים</button>
                         <button type="button" data-mode="phones"><i class="fas fa-keyboard"></i> למספרים (0.1 יחידה למספר)</button>
                     </div>
                     <div class="tz-pane" data-pane="lists">
                         ${lists.length ? `
                         <div class="tz-pick-head"><span>בחרו רשימות (עד 50). מספר שרשום בכמה רשימות יקבל צינתוק אחד.</span><button type="button" class="gate-link" data-all>בחר הכל</button></div>
-                        <div class="tz-pick">${lists.map(l => `<label class="tz-pick-item"><input type="checkbox" value="${esc(l.name)}" ${preselected.includes(l.name) ? 'checked' : ''}><span>${esc(l.name)}</span><small>${l.subscribers.toLocaleString('he-IL')}</small></label>`).join('')}</div>
+                        <div class="tz-pick">${lists.map(l => `<label class="tz-pick-item"><input type="checkbox" value="${esc(l.name)}" ${preselected.includes(l.name) ? 'checked' : ''}><span>${esc(l.name)}</span><small title="פעילים">${l.active.toLocaleString('he-IL')}</small>${l.blocked ? `<small class="blk" title="חסומים"><i class="fas fa-ban"></i> ${l.blocked.toLocaleString('he-IL')}</small>` : ''}</label>`).join('')}</div>
+                        <div class="tz-target">
+                            <span class="tz-lbl">למי לשלוח:</span>
+                            <label class="tz-radio"><input type="radio" name="tzt" value="active" checked><span><b>פעילים בלבד</b><small>חינם - הצינתוק החינמי של הרשימה</small></span></label>
+                            <label class="tz-radio"><input type="radio" name="tzt" value="all"><span><b>כולם, כולל החסומים</b><small>בעלות 0.1 יחידה למספר</small></span></label>
+                            <label class="tz-radio"><input type="radio" name="tzt" value="blocked"><span><b>חסומים בלבד</b><small>בעלות 0.1 יחידה למספר</small></span></label>
+                        </div>
                         <div class="tz-sum" data-sum></div>` : '<div class="tz-empty small"><span>אין רשימות צינתוקים במערכת. אפשר לשלוח למספרים, או להקים שלוחת הרשמה.</span></div>'}
                     </div>
                     <div class="tz-pane" data-pane="phones" hidden>
@@ -323,12 +394,15 @@
                         <textarea class="fm-textarea" dir="ltr" data-phones rows="4" placeholder="0501234567&#10;0527654321"></textarea>
                         <div class="tz-sum warn" data-psum></div>
                     </div>
+                    <div class="tz-caller">
+                        <label class="tz-lbl">זיהוי יוצא</label>
+                        <div class="tz-caller-opts" data-callers><span class="tz-muted"><i class="fas fa-circle-notch fa-spin"></i> טוען זיהויים מאושרים...</span></div>
+                        <input class="fm-input" dir="ltr" data-caller-other placeholder="מספר זיהוי מאושר" hidden>
+                        <small class="tz-hint" data-rand-hint hidden><i class="fas fa-shuffle"></i> זיהוי אקראי: הצינתוק יוצא ממספר אקראי, ואחרי השליחה יוצגו 4 הספרות האחרונות שלו. אפשר לשלוח כך למספר אחד בלבד.</small>
+                    </div>
                     <details class="tz-adv">
-                        <summary><i class="fas fa-sliders"></i> אפשרויות</summary>
-                        <div class="tz-grid">
-                            <label class="tz-lbl">זיהוי יוצא<input class="fm-input" dir="auto" data-caller placeholder="ברירת מחדל: המספר הראשי"><small>מספר משנה של המערכת או זיהוי מאושר. RAND - זיהוי אקראי (למספר אחד בלבד)</small></label>
-                            <label class="tz-lbl">משך הצינתוק בשניות<input class="fm-input" type="number" min="1" max="16" step="0.5" data-timeout placeholder="9"><small>ברירת מחדל 9, מקסימום 16</small></label>
-                        </div>
+                        <summary><i class="fas fa-sliders"></i> אפשרויות נוספות</summary>
+                        <label class="tz-lbl">משך הצינתוק בשניות<input class="fm-input" type="number" min="1" max="16" step="0.5" data-timeout placeholder="9"><small>ברירת מחדל 9, מקסימום 16</small></label>
                         <label class="tz-check"><input type="checkbox" data-answer> אפשר למקבל לענות ולהקיש 1 למעבר למערכת</label>
                         <label class="tz-lbl" data-goto-wrap hidden>שלוחה למעבר בהקשה על 1 (לא חובה)<input class="fm-input" dir="ltr" data-goto placeholder="לדוגמה: /2/8"><small>בלי שלוחה - הניתוב כמו בחיוג ישיר למספר שממנו יצא הצינתוק</small></label>
                     </details>
@@ -346,19 +420,61 @@
         ov.querySelectorAll('[data-x]').forEach(b => b.onclick = close);
         ov.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
         const checked = () => Array.from(ov.querySelectorAll('.tz-pick input:checked')).map(i => i.value);
+        const target = () => { const r = ov.querySelector('input[name=tzt]:checked'); return r ? r.value : 'active'; };
         const phonesList = () => Array.from(new Set(($('[data-phones]').value || '').split(/[\s,;:]+/).map(p => p.replace(/[^\d+*]/g, '')).filter(Boolean)));
-        function summary() {
+
+        // זיהויים מאושרים
+        approvedCallerIds().then(ids => {
+            const box = $('[data-callers]');
+            if (!box) return;
+            box.innerHTML = [
+                `<label class="tz-cid"><input type="radio" name="cid" value="" checked><span ${ids.main ? 'dir="ltr"' : ''}>${ids.main ? esc(ids.main) : 'ברירת מחדל'}</span><small>המספר הראשי</small></label>`,
+                ...ids.map(x => `<label class="tz-cid"><input type="radio" name="cid" value="${esc(x.n)}"><span dir="ltr">${esc(x.n)}</span><small>${esc(x.label)}</small></label>`),
+                `<label class="tz-cid rand"><input type="radio" name="cid" value="RAND"><span><i class="fas fa-shuffle"></i> אקראי</span><small>למספר אחד</small></label>`,
+                `<label class="tz-cid"><input type="radio" name="cid" value="__other"><span>אחר...</span></label>`,
+            ].join('');
+            box.querySelectorAll('input[name=cid]').forEach(r => r.onchange = () => {
+                $('[data-caller-other]').hidden = r.value !== '__other' || !r.checked;
+                $('[data-rand-hint]').hidden = r.value !== 'RAND' || !r.checked;
+                if (r.value === '__other' && r.checked) $('[data-caller-other]').focus();
+                if (r.value === 'RAND' && r.checked && mode === 'lists') ov.querySelector('[data-mode=phones]').click();
+            });
+        });
+        const callerVal = () => {
+            const r = ov.querySelector('input[name=cid]:checked');
+            if (!r) return '';
+            return r.value === '__other' ? $('[data-caller-other]').value.trim() : r.value;
+        };
+
+        let sumSeq = 0;
+        async function summary() {
             const sum = $('[data-sum]');
             if (sum) {
                 const sel = checked();
-                const n = lists.filter(l => sel.includes(l.name)).reduce((a, l) => a + l.subscribers, 0);
-                sum.innerHTML = sel.length ? `<i class="fas fa-circle-check"></i> ${sel.length} רשימות · עד ${n.toLocaleString('he-IL')} מספרים · <b>ללא עלות</b>` : 'לא נבחרו רשימות';
+                const t = target();
+                const seq = ++sumSeq;
+                if (!sel.length) sum.innerHTML = 'לא נבחרו רשימות';
+                else if (t === 'active') {
+                    const n = lists.filter(l => sel.includes(l.name)).reduce((a, l) => a + l.active, 0);
+                    sum.className = 'tz-sum';
+                    sum.innerHTML = `<i class="fas fa-circle-check"></i> ${sel.length} רשימות · עד ${n.toLocaleString('he-IL')} מספרים פעילים · <b>ללא עלות</b>`;
+                } else {
+                    sum.className = 'tz-sum warn';
+                    sum.innerHTML = '<i class="fas fa-circle-notch fa-spin"></i> סופר מספרים...';
+                    try {
+                        const ph = await listPhones(sel, t);
+                        if (seq !== sumSeq) return;
+                        sum.innerHTML = ph.length
+                            ? `<i class="fas fa-coins"></i> ${ph.length.toLocaleString('he-IL')} מספרים${t === 'blocked' ? ' חסומים' : ' (כולל חסומים)'} · עלות משוערת <b>${(ph.length * 0.1).toFixed(1)} יחידות</b>`
+                            : `<i class="fas fa-circle-info"></i> אין ${t === 'blocked' ? 'מספרים חסומים' : 'מספרים'} ברשימות שנבחרו`;
+                    } catch (e) { if (seq === sumSeq) sum.innerHTML = 'לא ניתן לטעון את המספרים: ' + esc(e.message); }
+                }
             }
             const ps = $('[data-psum]');
             const n = phonesList().length;
             ps.innerHTML = n ? `<i class="fas fa-coins"></i> ${n} מספרים · עלות משוערת ${(n * 0.1).toFixed(1)} יחידות` : '';
         }
-        ov.querySelectorAll('.tz-pick input').forEach(i => i.onchange = summary);
+        ov.querySelectorAll('.tz-pick input, input[name=tzt]').forEach(i => i.onchange = summary);
         const all = $('[data-all]');
         if (all) all.onclick = () => { const boxes = ov.querySelectorAll('.tz-pick input'); const on = Array.from(boxes).some(b => !b.checked); boxes.forEach(b => b.checked = on); summary(); };
         $('[data-phones]').oninput = summary;
@@ -373,9 +489,11 @@
 
         $('[data-go]').onclick = async () => {
             const params = {};
-            const caller = $('[data-caller]').value.trim();
+            const caller = callerVal();
+            const isRand = caller.toUpperCase() === 'RAND';
             const to = $('[data-timeout]').value.trim();
-            if (caller) params.callerId = caller;
+            if (ov.querySelector('input[name=cid][value=__other]:checked') && !caller) return toast('יש להזין מספר זיהוי', 'error');
+            if (caller) params.callerId = isRand ? 'RAND' : caller;
             if (to) {
                 const t = parseFloat(to);
                 if (!(t > 0 && t <= 16)) return toast('משך הצינתוק חייב להיות בין 1 ל-16 שניות', 'error');
@@ -386,22 +504,36 @@
                 const g = $('[data-goto]').value.trim();
                 if (g) params.onAnswerTransferToFolder = g;
             }
-            let asJson = false, desc;
+            let asJson = false, desc, sentTo = null;
             if (mode === 'lists') {
                 const sel = checked();
+                const t = target();
                 if (!sel.length) return toast('יש לבחור לפחות רשימה אחת', 'error');
                 if (sel.length > 50) return toast('אפשר לשלוח לעד 50 רשימות בבת אחת', 'error');
-                if (caller.toUpperCase() === 'RAND') return toast('זיהוי אקראי אפשרי רק בשליחה למספר אחד', 'error');
-                if (sel.some(n => n.includes(','))) { asJson = true; params.phones = 'tzl:'; params.tzintukLists = sel; }
-                else params.phones = 'tzl:' + sel.join(',');
-                desc = sel.length === 1 ? `לרשימה "${sel[0]}"` : `ל-${sel.length} רשימות`;
+                if (t === 'active') {
+                    if (isRand) return toast('זיהוי אקראי אפשרי רק בשליחה למספר אחד', 'error');
+                    if (sel.some(n => n.includes(','))) { asJson = true; params.phones = 'tzl:'; params.tzintukLists = sel; }
+                    else params.phones = 'tzl:' + sel.join(',');
+                    desc = (sel.length === 1 ? `לרשימה "${sel[0]}"` : `ל-${sel.length} רשימות`) + ' (פעילים בלבד, ללא עלות)';
+                } else {
+                    let ph;
+                    try { ph = await listPhones(sel, t); } catch (e) { return toast('לא ניתן לטעון את המספרים: ' + e.message, 'error'); }
+                    if (!ph.length) return toast(t === 'blocked' ? 'אין מספרים חסומים ברשימות שנבחרו' : 'אין מספרים ברשימות שנבחרו', 'error');
+                    if (isRand && ph.length > 1) return toast('זיהוי אקראי אפשרי רק בשליחה למספר אחד', 'error');
+                    params.phones = ph.join(':');
+                    sentTo = ph;
+                    desc = `ל-${ph.length} מספרים ${t === 'blocked' ? 'החסומים' : '(כולל החסומים)'} ב${sel.length === 1 ? `רשימה "${sel[0]}"` : `-${sel.length} רשימות`} - בעלות של כ-${(ph.length * 0.1).toFixed(1)} יחידות`;
+                }
             } else {
                 const ph = phonesList();
                 if (!ph.length) return toast('יש להזין מספרי טלפון', 'error');
-                if (caller.toUpperCase() === 'RAND' && ph.length > 1) return toast('זיהוי אקראי אפשרי רק בשליחה למספר אחד', 'error');
+                if (isRand && ph.length > 1) return toast('זיהוי אקראי אפשרי רק בשליחה למספר אחד', 'error');
                 params.phones = ph.join(':');
-                desc = `ל-${ph.length} מספרים (כ-${(ph.length * 0.1).toFixed(1)} יחידות)`;
+                sentTo = ph;
+                desc = (ph.length === 1 ? `למספר ${ph[0]}` : `ל-${ph.length} מספרים`) + ` (כ-${(ph.length * 0.1).toFixed(1)} יחידות)`;
             }
+            if (isRand) desc += ' מזיהוי אקראי';
+            else if (caller) desc += ' מהזיהוי ' + caller;
             if (!(await confirmDlg(`לשלוח צינתוק ${desc}?`, 'שלח', false, 'אישור שליחה'))) return;
             const btn = $('[data-go]');
             btn.disabled = true;
@@ -411,13 +543,18 @@
                 const r = await call('RunTzintuk', params, asJson);
                 const errs = r.errors && typeof r.errors === 'object' ? (Array.isArray(r.errors) ? r.errors : Object.entries(r.errors).map(([phone, reason]) => ({ phone, reason }))) : [];
                 const REASON = { blocked: 'חסום', double: 'כפול', notValid: 'לא תקין' };
+                const usedCaller = r.callerId && r.callerId !== 'RAND' ? localNum(r.callerId) : '';
                 res.hidden = false;
                 res.className = 'tz-result ok';
                 res.innerHTML = `<div class="tz-result-head"><i class="fas fa-circle-check"></i> הצינתוק נשלח!</div>
+                    ${r.verifyCode ? `<div class="tz-rand"><i class="fas fa-shuffle"></i><div>
+                        <span>נשלח ${sentTo && sentTo.length === 1 ? `למספר <b dir="ltr">${esc(sentTo[0])}</b> ` : ''}מזיהוי אקראי שמסתיים ב-</span>
+                        <b class="tz-rand-code" dir="ltr">${esc(r.verifyCode)}</b>
+                        <small>זה המספר שיופיע על הצג אצל המקבל (4 הספרות האחרונות)</small></div></div>` : ''}
                     <div class="tz-result-grid">
                         <div><b>${(+r.callsCount || 0).toLocaleString('he-IL')}</b><span>שיחות</span></div>
                         <div><b>${r.biling != null ? esc(r.biling) : 0}</b><span>יחידות</span></div>
-                        ${r.verifyCode ? `<div><b dir="ltr">${esc(r.verifyCode)}</b><span>4 ספרות אחרונות של הזיהוי</span></div>` : ''}
+                        ${usedCaller ? `<div><b dir="ltr">${esc(usedCaller)}</b><span>זיהוי יוצא</span></div>` : ''}
                     </div>
                     ${errs.length ? `<details><summary>${errs.length} מספרים לא נשלחו</summary><div class="tz-errs">${errs.map(e => {
                         const phone = e.phone || e.number || (typeof e === 'string' ? e : JSON.stringify(e));
