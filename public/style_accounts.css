@@ -268,3 +268,43 @@ body.ytm-imp { padding-bottom: 44px; }
     .adm-actions .am-btn { flex: 1 1 auto; justify-content: center; }
     .adm-save { width: 100%; justify-content: center; }
 }
+
+/* ===== בחירת מערכת ===== */
+#system-picker { position: fixed; inset: 0; z-index: 2900; overflow-y: auto; }
+body.ytm-picking { overflow: hidden; }
+.sp-box { max-width: 460px; width: 100%; }
+.sp-body { gap: 0; }
+.sp-msg { font-size: 0.85rem; padding: 8px 12px; border-radius: 8px; margin-bottom: 12px; }
+.sp-msg.error { background: #fef2f2; color: #b91c1c; }
+.sp-msg.info { background: #eff6ff; color: #1d4ed8; }
+.sp-list { display: flex; flex-direction: column; gap: 8px; max-height: 52vh; overflow-y: auto; padding: 2px; }
+.sp-item {
+    display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 14px; text-align: right;
+    background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; cursor: pointer; font-family: inherit;
+    transition: border-color .15s, box-shadow .15s, background .15s;
+}
+.sp-item:hover { border-color: #2563eb; box-shadow: 0 2px 10px rgba(37, 99, 235, .12); }
+.sp-item.current { border-color: #16a34a; background: #f0fdf4; }
+.sp-item.last { border-color: #93c5fd; }
+.sp-item.loading { opacity: .75; pointer-events: none; }
+.sp-ic { color: #2563eb; font-size: 1.05rem; width: 20px; text-align: center; }
+.sp-item.current .sp-ic { color: #16a34a; }
+.sp-text { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.sp-text b { font-size: 0.95rem; color: #1e293b; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sp-text small { color: #64748b; font-size: 0.78rem; text-align: right; }
+.sp-st { font-size: 0.7rem; padding: 2px 8px; border-radius: 10px; white-space: nowrap; }
+.sp-st.ok { background: #dcfce7; color: #166534; }
+.sp-st.warn { background: #fef3c7; color: #92400e; }
+.sp-st.bad { background: #fee2e2; color: #991b1b; }
+.sp-st.cur { background: #16a34a; color: #fff; }
+.sp-go { color: #94a3b8; font-size: 0.8rem; }
+.sp-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; justify-content: center; }
+.ym-mfa-sys { font-weight: 700; color: #1e293b; margin-bottom: 10px; display: flex; gap: 8px; align-items: center; }
+.ym-mfa-other {
+    display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; margin-top: 12px; padding: 9px;
+    background: #f1f5f9; border: 1px solid #e2e8f0; border-radius: 8px; color: #334155; font-family: inherit; font-size: 0.85rem; cursor: pointer;
+}
+.ym-mfa-other:hover { background: #e2e8f0; }
+@media (max-width: 520px) { .sp-st { display: none; } .sp-item { padding: 11px 12px; } }
+#mfa-modal { z-index: 6000; }
+#system-picker .login-box { height: auto !important; min-height: 0 !important; }

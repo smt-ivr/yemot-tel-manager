@@ -32,7 +32,7 @@
         return ['fa-key', 'אחר'];
     }
 
-    let state = null; // { token, onDone, poll, method }
+    let state = null; // { token, onDone, onCancel, label, poll, method }
 
     function modal() { return document.getElementById('mfa-modal'); }
     function body() { return modal().querySelector('.modal-body'); }
@@ -41,6 +41,17 @@
         if (state && state.poll) clearInterval(state.poll);
         state = null;
         modal().style.display = 'none';
+    }
+
+    // ביטול (סגירה או "מערכת אחרת") - לא נוגע במערכות האחרות
+    function cancel(other) {
+        const s = state;
+        close();
+        if (s && s.onCancel) s.onCancel(!!other);
+    }
+
+    function canPickOther() {
+        return !!(window.accounts && window.accounts.isServer && window.accounts.isServer() && window.accounts.all().length > 1);
     }
 
     function done(token, check) {
@@ -57,13 +68,17 @@
         const t = state.token;
         body().innerHTML = `
             <div class="ym-mfa">
+                ${state.label ? `<div class="ym-mfa-sys"><i class="fas fa-building"></i> ${esc(state.label)}</div>` : ''}
                 <div class="ym-mfa-msg" hidden></div>
                 <div class="ym-mfa-main">${inner}</div>
                 <div class="ym-mfa-alt">
                     <a href="${esc(yemotLink(t))}" target="_blank" rel="noopener"><i class="fas fa-arrow-up-right-from-square"></i> או אימות באתר של ימות המשיח</a>
                     <span class="ym-mfa-wait"><i class="fas fa-spinner fa-spin"></i> אחרי אימות שם, האתר ימשיך לבד</span>
                 </div>
+                ${canPickOther() ? '<button type="button" class="ym-mfa-other"><i class="fas fa-building"></i> בחירת מערכת אחרת</button>' : ''}
             </div>`;
+        const o = body().querySelector('.ym-mfa-other');
+        if (o) o.onclick = () => cancel(true);
     }
 
     function say(text, type) {
@@ -165,10 +180,12 @@
     }
 
     // פתיחת חלון האימות. onDone(token, check) נקרא אחרי אימות מוצלח (כאן או באתר ימות)
-    function open(token, onDone) {
+    function open(token, onDone, onCancel, label) {
         if (state && state.poll) clearInterval(state.poll);
-        state = { token, onDone };
+        state = { token, onDone, onCancel, label };
         modal().style.display = 'flex';
+        const x = modal().querySelector('.modal-close-btn');
+        if (x) x.onclick = () => cancel(false);
         const h = modal().querySelector('.modal-header h3');
         if (h) h.innerHTML = '<i class="fas fa-shield-alt"></i> אימות דו-שלבי';
         loadMethods();
@@ -185,22 +202,27 @@
     window.handleMfaRequired = function (token, rememberMe) {
         if (typeof setLoading === 'function') { setLoading(false, 'login-btn'); setLoading(false, 'token-login-btn'); }
         if (typeof showStatus === 'function') showStatus('נדרש אימות דו-שלבי', 'info');
-        open(token, (t, check) => finalizeLogin(t, check, rememberMe));
+        const acc = window.accounts && window.accounts.all().find(a => a.token === token);
+        open(token, (t, check) => finalizeLogin(t, check, rememberMe), () => {
+            // בחשבון: חוזרים לבחירת מערכת במקום להיתקע
+            if (window.accounts && window.accounts.isServer && window.accounts.isServer() && window.accounts.pickSystem) window.accounts.pickSystem();
+        }, acc ? (acc.name ? acc.name + ' · ' + acc.id : acc.id) : '');
     };
     window.closeMfaModal = close;
 
     // לטוקן חדש (למשל אחרי חידוש אוטומטי): מוודא שעבר אימות, ואם לא - מבקש אימות. מחזיר true/false
-    window.ytmEnsureMfa = async function (token) {
+    // מחזיר 'ok' (עבר אימות), 'cancel' (המשתמש ביטל), 'other' (ביקש מערכת אחרת), או 'error' (הטוקן לא תקין)
+    window.ytmMfaGate = async function (token, label) {
         let c = await mfa(token, { action: 'isPass' });
-        if (c.responseStatus === 'OK' && c.isPass === true) return true;
+        if (c.responseStatus === 'OK' && c.isPass === true) return 'ok';
+        if (c.responseStatus !== 'OK') return 'error';
         await mfa(token, { action: 'try' });
         c = await mfa(token, { action: 'isPass' });
-        if (c.responseStatus === 'OK' && c.isPass === true) return true;
-        if (c.responseStatus !== 'OK') return false;
-        return new Promise(resolve => {
-            open(token, () => resolve(true));
-            const x = modal().querySelector('.modal-close-btn');
-            if (x) x.onclick = () => { close(); resolve(false); };
-        });
+        if (c.responseStatus === 'OK' && c.isPass === true) return 'ok';
+        if (c.responseStatus !== 'OK') return 'error';
+        return new Promise(resolve => open(token, () => resolve('ok'), other => resolve(other ? 'other' : 'cancel'), label));
+    };
+    window.ytmEnsureMfa = async function (token) {
+        return (await window.ytmMfaGate(token)) === 'ok';
     };
 })();

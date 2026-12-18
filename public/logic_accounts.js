@@ -265,9 +265,147 @@
 
     // ---------- פעולות משתמש ----------
 
+    // כניסה למערכת בחשבון: חידוש חיבור אם צריך, ואימות דו-שלבי לפני שעוזבים את המערכת הנוכחית.
+    // מחזיר 'ok' (המשך טעינה), 'reload', 'cancel' או 'other'
+    async function enterSystem(id, initial) {
+        let sys = server.systems.find(s => s.number === id);
+        if (!sys) return 'cancel';
+        const label = sys.name ? sys.name + ' · ' + id : id;
+        if (sys.tokenStatus === 'expired' || !sys.token) {
+            if (!sys.hasPassword) { closePicker(); addAccount(id); return 'cancel'; }
+            try {
+                const r = await api('systems/' + encodeURIComponent(id) + '/relogin', 'POST');
+                upsertServerCache(r.system);
+                sys = r.system;
+            } catch (e) {
+                pickerMsg('החיבור למערכת ' + label + ' נכשל: ' + e.message + '. אפשר לעדכן סיסמה או טוקן בניהול החשבון');
+                return 'cancel';
+            }
+        }
+        if (!initial && sys.token === activeToken() && dashboardShown()) { closePicker(); closeMenu(); return 'cancel'; }
+        const gate = window.ytmMfaGate ? await window.ytmMfaGate(sys.token, label) : 'ok';
+        if (gate === 'other' && !document.getElementById('system-picker')) pickSystem();
+        if (gate === 'cancel' || gate === 'other') return gate;
+        if (gate === 'error' && sys.hasPassword) {
+            // טוקן שנפסל אצל ימות - מנסים פעם אחת לחדש עם הסיסמה
+            try {
+                const r = await api('systems/' + encodeURIComponent(id) + '/relogin', 'POST');
+                upsertServerCache(r.system);
+                sys = r.system;
+                const g2 = window.ytmMfaGate ? await window.ytmMfaGate(sys.token, label) : 'ok';
+                if (g2 === 'other' && !document.getElementById('system-picker')) pickSystem();
+                if (g2 === 'cancel' || g2 === 'other') return g2;
+            } catch (e) { /* ימשיך למסך ההתחברות של המערכת */ }
+        }
+        store.del(sessionStorage, 'fm_clipboard');
+        setActive(fromServer(sys));
+        if (initial) { showSwitching(fromServer(sys)); closePicker(); return 'ok'; }
+        showSwitching(fromServer(sys));
+        location.reload();
+        return 'reload';
+    }
+
+    function dashboardShown() {
+        const d = document.getElementById('dashboard-screen'), t = document.getElementById('current-token-display');
+        return !!(d && t && t.value && d.style.display !== 'none');
+    }
+
+    // ---------- מסך בחירת מערכת ----------
+    let pickerResolve = null;
+    function closePicker() {
+        const el = document.getElementById('system-picker');
+        if (el) el.remove();
+        document.body.classList.remove('ytm-picking');
+        if (pickerResolve) { const r = pickerResolve; pickerResolve = null; r(); }
+    }
+    function pickerMsg(text, type) {
+        const m = document.querySelector('#system-picker .sp-msg');
+        if (!m) { if (text) alert(text); return; }
+        m.hidden = !text;
+        m.className = 'sp-msg ' + (type || 'error');
+        m.textContent = text || '';
+    }
+    // initial: בתחילת הטעינה, לפני שנכנסים למערכת (מחזיר Promise שמתממש אחרי הבחירה)
+    function pickSystem(opts) {
+        opts = opts || {};
+        if (!server) return Promise.resolve();
+        closeMenu();
+        const old = document.getElementById('system-picker');
+        if (old) old.remove();
+        const splash = document.getElementById('app-splash-screen');
+        if (splash) splash.classList.add('hidden-splash');
+        const cur = opts.initial ? null : current();
+        const hasDash = !opts.initial && dashboardShown();
+        const a = server.account;
+        const el = document.createElement('div');
+        el.id = 'system-picker';
+        el.className = 'login-wrapper';
+        const status = s => s.tokenStatus === 'expired'
+            ? (s.hasPassword ? '<span class="sp-st warn">יתחבר מחדש אוטומטית</span>' : '<span class="sp-st bad">נדרשת התחברות</span>')
+            : (s.authType === 'permanent' ? '<span class="sp-st ok">טוקן קבוע</span>' : '<span class="sp-st ok">מחובר</span>');
+        const last = store.get(localStorage, LAST_SYSTEM_KEY);
+        el.innerHTML = `
+            <div class="login-box gate-box sp-box">
+                <div class="login-header"><h2><i class="fas fa-building"></i> בחירת מערכת</h2><div class="gate-sub">${esc(a.displayName || a.email || '')}</div></div>
+                <div class="login-body sp-body">
+                    <div class="sp-msg" hidden></div>
+                    <div class="sp-list">
+                        ${server.systems.map(s => `
+                            <button type="button" class="sp-item ${cur && cur.id === s.number ? 'current' : ''} ${!cur && s.number === last ? 'last' : ''}" data-n="${esc(s.number)}">
+                                <i class="fas ${cur && cur.id === s.number ? 'fa-circle-check' : 'fa-phone-volume'} sp-ic"></i>
+                                <span class="sp-text"><b>${esc(s.name || s.number)}</b><small dir="ltr">${esc(s.number)}</small></span>
+                                ${cur && cur.id === s.number ? '<span class="sp-st cur">פעילה כעת</span>' : status(s)}
+                                <i class="fas fa-chevron-left sp-go"></i>
+                            </button>`).join('') || '<div class="acc-empty">אין עדיין מערכות בחשבון</div>'}
+                    </div>
+                    <div class="sp-actions">
+                        <button type="button" class="am-btn" data-sp="add"><i class="fas fa-plus"></i><span>הוסף מערכת</span></button>
+                        <button type="button" class="am-btn" data-sp="manage"><i class="fas fa-gear"></i><span>ניהול חשבון</span></button>
+                        ${a.role === 'admin' ? '<button type="button" class="am-btn" data-sp="admin"><i class="fas fa-users-gear"></i><span>ניהול משתמשים</span></button>' : ''}
+                    </div>
+                    <div class="gate-links">
+                        ${hasDash ? '<button type="button" class="gate-link" data-sp="back"><i class="fas fa-arrow-right"></i> חזרה למערכת הנוכחית</button>' : ''}
+                        <button type="button" class="gate-link" data-sp="out">יציאה מהחשבון</button>
+                    </div>
+                </div>
+            </div>`;
+        document.body.appendChild(el);
+        document.body.classList.add('ytm-picking');
+        let busy = false;
+        el.querySelectorAll('.sp-item').forEach(b => b.onclick = async () => {
+            if (busy) return;
+            busy = true;
+            pickerMsg('');
+            el.querySelectorAll('.sp-item').forEach(x => x.classList.toggle('loading', x === b));
+            const ic = b.querySelector('.sp-ic'), icOld = ic.className;
+            ic.className = 'fas fa-circle-notch fa-spin sp-ic';
+            try {
+                const r = await enterSystem(b.dataset.n, !!opts.initial);
+                if (r === 'cancel' && document.getElementById('system-picker')) pickerMsg('האימות בוטל. אפשר לבחור מערכת אחרת', 'info');
+            } finally {
+                busy = false;
+                if (b.isConnected) { ic.className = icOld; b.classList.remove('loading'); }
+            }
+        });
+        el.querySelectorAll('[data-sp]').forEach(b => b.onclick = () => {
+            const act = b.dataset.sp;
+            if (act === 'back') return closePicker();
+            if (act === 'out') return window.accountsLogoutCurrent();
+            if (act === 'manage') return openManager();
+            if (act === 'admin') return openAdmin();
+            if (act === 'add') {
+                if (opts.initial) { store.set(sessionStorage, 'ytm_pick_add', '1'); closePicker(); return; }
+                closePicker(); return addAccount();
+            }
+        });
+        if (opts.initial) return new Promise(r => { pickerResolve = r; });
+        return Promise.resolve();
+    }
+
     async function switchTo(id) {
         let acc = all().find(a => a.id === id);
         if (!acc) return;
+        if (server) { closeMenu(); return enterSystem(id, false); }
         if (!acc.token && server && acc.hasPassword) {
             // מנסים לחדש את הטוקן עם הסיסמה השמורה לפני שמבקשים להתחבר
             showSwitching(acc);
@@ -346,9 +484,9 @@
             return;
         }
         // אין מערכת פעילה (למשל פג תוקף) - עוברים למערכת תקינה אחרת
+        if (server) { if (server.systems.length) pickSystem(); else showSystemsHint(); return; }
         const other = all().find(a => a.token);
         if (other) { setActive(other); showSwitching(other); location.reload(); }
-        else if (server) showSystemsHint();
     }
 
     function ensureBackButton() {
@@ -812,9 +950,15 @@
         impersonationBar();
         if (!store.get(localStorage, ADMIN_BACK_KEY)) await completeProfile();
 
-        // מערכת מהכתובת (#/<מספר>/...) - נכנסים אליה
+        // מערכת מהכתובת (#/<מספר>/...) - נכנסים אליה. אחרת, כשיש כמה מערכות - בוחרים
         const route = window.ytmRoute;
-        if (route && server.systems.some(s => s.number === route.system)) {
+        const routed = route && server.systems.some(s => s.number === route.system);
+        if (!routed && server.systems.length > 1) {
+            await pickSystem({ initial: true });
+            if (store.get(sessionStorage, 'ytm_pick_add') === '1') { store.del(sessionStorage, 'ytm_pick_add'); addAccount(); }
+            return;
+        }
+        if (routed) {
             const cur = current();
             if (!cur || cur.id !== route.system) {
                 store.del(sessionStorage, SS_ACTIVE);
@@ -847,7 +991,10 @@
     // מנהל שנכנס לחשבון של משתמש אחר
     const ADMIN_BACK_KEY = 'ytm_admin_session';
     function impersonate(sessionToken, label) {
-        if (!store.get(localStorage, ADMIN_BACK_KEY)) store.set(localStorage, ADMIN_BACK_KEY, session());
+        if (!store.get(localStorage, ADMIN_BACK_KEY)) {
+            store.set(localStorage, ADMIN_BACK_KEY, session());
+            store.set(localStorage, 'ytm_admin_hash', location.hash || '');
+        }
         store.set(localStorage, SESSION_KEY, sessionToken);
         store.set(localStorage, 'ytm_admin_as', label || '');
         store.del(sessionStorage, SS_ACTIVE);
@@ -864,7 +1011,10 @@
         store.del(localStorage, 'ytm_admin_as');
         store.del(sessionStorage, SS_ACTIVE);
         store.del(localStorage, LAST_SYSTEM_KEY);
-        setTimeout(() => { location.href = location.pathname; }, 150);
+        // חוזרים למערכת שהמנהל היה בה לפני
+        const hash = store.get(localStorage, 'ytm_admin_hash') || '';
+        store.del(localStorage, 'ytm_admin_hash');
+        setTimeout(() => { history.replaceState(null, '', location.pathname + hash); location.reload(); }, 150);
     }
     function impersonationBar() {
         if (!server || !store.get(localStorage, ADMIN_BACK_KEY)) return;
@@ -1249,5 +1399,5 @@
     window.accountsApi = api;
     window.accountsImpersonate = impersonate;
     window.accountsMe = () => server && server.account;
-    window.accounts = { openManager, openAdmin, all, current, switchTo, addAccount, removeAccount, renderSwitcher, reloginCurrent, isServer };
+    window.accounts = { openManager, openAdmin, all, current, switchTo, addAccount, removeAccount, renderSwitcher, reloginCurrent, isServer, pickSystem };
 })();
