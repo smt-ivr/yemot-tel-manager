@@ -117,3 +117,81 @@ html, body { max-width: 100%; overflow-x: hidden; }
     .main-title { display: none; }
     .fm-grid { grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); }
 }
+
+/* ===== התאמה מלאה למובייל: לשוניות, כותרת, טבלאות כרטיסים, חלונות ===== */
+@media (max-width: 760px) {
+    /* חמש לשוניות ברוחב המסך: אייקון מעל טקסט קצר */
+    .card-header-tabs { padding: 0 !important; gap: 0 !important; overflow: visible; }
+    .card-header-tabs .tab-item {
+        flex: 1 1 0; min-width: 0; flex-direction: column; justify-content: center; gap: 3px;
+        padding: 8px 2px 7px !important; font-size: 0.7rem !important; text-align: center; line-height: 1.15;
+        white-space: normal !important;
+    }
+    .card-header-tabs .tab-item i { font-size: 1.05rem; margin: 0; }
+
+    /* כותרת: הפרטים נשברים לשורות במקום להיחתך */
+    .header-row { flex-wrap: wrap !important; overflow: visible !important; gap: 4px !important; }
+    .detail-chip, .live-listeners-chip { font-size: 0.7rem !important; padding: 3px 8px !important; height: auto !important; min-height: 24px; }
+    .acc-count { display: none; }
+    .acc-current { max-width: none !important; }
+    .acc-current-name { max-width: 120px !important; }
+    .user-info-row { min-width: 0; }
+
+    /* חלונות: רכיבים לא נדחסים, שדות טקסט בגובה טבעי */
+    .ym-mbody > *, .tz-send .fm-modal-body > *, .dlg-body > * { flex-shrink: 0; }
+    .ym-mbody .fm-textarea, .tz-send .fm-textarea, .cp-msg .fm-textarea { height: auto !important; min-height: 110px !important; width: 100% !important; }
+    .nm-sub { padding: 0 0 6px; }
+    .nm-exts { grid-template-columns: 1fr 1fr; }
+    .tz-head-actions .am-btn { padding-left: 8px; padding-right: 8px; }
+    .cp-track { flex-wrap: nowrap; }
+}
+/* טקסט עברי בחלון ההודעות */
+.cp-msg .fm-textarea { direction: rtl; text-align: right; font-family: inherit; height: auto; min-height: 90px; word-break: normal; }
+
+@media (max-width: 640px) {
+    /* טבלאות רחבות מוצגות ככרטיסים: כל שדה עם שם העמודה שלו */
+    .tz-table-wrap:has(table.rt-cards), .ymgr-table-wrapper:has(table.rt-cards) { overflow: visible !important; max-height: none !important; }
+    table.rt-cards, table.rt-cards tbody { display: block; width: 100%; min-width: 0 !important; }
+    table.rt-cards thead { display: none; }
+    table.rt-cards tr {
+        display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px 14px;
+        padding: 10px 12px; border-bottom: 1px solid #e2e8f0; position: relative;
+    }
+    table.rt-cards td {
+        display: flex; flex-direction: column; gap: 1px; min-width: 0; max-width: 100%;
+        border: none !important; padding: 0 !important; white-space: normal !important; text-align: right !important;
+        word-break: break-word; font-size: 0.86rem;
+    }
+    table.rt-cards td::before { content: attr(data-l); font-size: 0.66rem; color: #94a3b8; font-weight: 600; white-space: nowrap; }
+    table.rt-cards td[data-l=""]::before { display: none; }
+    table.rt-cards td.tz-num { display: none; }
+    table.rt-cards td.nm-cb { order: -1; align-self: center; }
+    table.rt-cards td.nm-cb::before { display: none; }
+    table.rt-cards td.nm-row-act, table.rt-cards td.tz-row-act, table.rt-cards td.c-actions {
+        flex: 1 1 100%; flex-direction: row; flex-wrap: wrap; justify-content: flex-start; gap: 6px; margin-top: 2px; width: auto;
+    }
+    table.rt-cards td.nm-row-act::before, table.rt-cards td.tz-row-act::before, table.rt-cards td.c-actions::before { display: none; }
+    table.rt-cards td.nm-row-act > * { margin: 0; }
+    table.rt-cards td.nm-row-act .am-btn span { display: inline !important; }
+    table.rt-cards tr.rt-msg td { display: block; width: 100%; }
+    table.rt-cards tr.rt-msg td::before { display: none; }
+    table.rt-cards .tz-phone { font-weight: 600; }
+    table.rt-cards .cp-more { max-width: 100%; }
+    .conf-actions-col { justify-content: flex-start; }
+}
+
+/* מספר גרסה: מתחת ללוגו במובייל, ובפינה במסכי הכניסה */
+.mobile-ver { display: none; }
+#app-version-badge {
+    position: fixed; bottom: 6px; left: 8px; z-index: 9000; pointer-events: none;
+    font-size: 0.68rem; color: #64748b; background: rgba(255, 255, 255, .75); border-radius: 8px; padding: 2px 8px; direction: rtl;
+}
+body.in-dash #app-version-badge { display: none; }
+@media (max-width: 760px) {
+    .mobile-ver { display: block; font-size: 0.6rem; color: #64748b; font-weight: 600; line-height: 1.1; white-space: nowrap; }
+    .brand-text { display: flex !important; flex-direction: column; }
+}
+@media (max-width: 380px) {
+    .nav-logo { flex-direction: column; gap: 1px !important; align-items: center; }
+    .header-logo-img { height: 28px !important; }
+}

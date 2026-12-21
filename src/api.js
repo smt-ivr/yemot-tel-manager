@@ -98,7 +98,8 @@ function publicSystem(s) {
         token: s.token,
         tokenStatus: s.token_status,
         hasPassword: !!s.password,
-        authType: s.auth_type || (s.password ? 'password' : 'temp'),
+        hasPermToken: !!s.perm_token,
+        authType: s.perm_token ? 'permanent' : (s.auth_type === 'permanent' ? 'temp' : (s.auth_type || (s.password ? 'password' : 'temp'))),
         lastUsedAt: s.last_used_at,
     };
 }
@@ -168,6 +169,11 @@ async function yemotLogin(env, number, password) {
 async function yemotSystemName(env, token) {
     const d = await yemotCall(env, 'GetCustomerData', { token });
     return d.responseStatus === 'OK' ? String(d.name || '').slice(0, 120) : '';
+}
+
+// האם הטוקן עדיין עובד בימות
+async function tokenAlive(env, token) {
+    try { return (await yemotCall(env, 'GetCustomerData', { token })).responseStatus === 'OK'; } catch (e) { return false; }
 }
 
 const isPermanentReason = r => r === 'IS_CUSTOMER_AUTH_TOKEN' || r === 'SPECIAL_VALID_TOKEN';
@@ -267,21 +273,22 @@ async function maxSystemsFor(env, acc) {
     return Number(s.default_max_systems) || DEFAULT_MAX_SYSTEMS;
 }
 
-async function upsertSystem(env, acc, { number, name, password, token, authType }) {
+async function upsertSystem(env, acc, { number, name, password, token, authType, permToken }) {
     const count = await env.DB.prepare('SELECT COUNT(*) AS c FROM ytm_systems WHERE account_id = ?').bind(acc.id).first();
     const exists = await env.DB.prepare('SELECT id FROM ytm_systems WHERE account_id = ? AND system_number = ?').bind(acc.id, number).first();
     if (!exists && count.c >= await maxSystemsFor(env, acc)) return { error: 'הגעת למספר המערכות המרבי בחשבון' };
     await env.DB.prepare(
-        `INSERT INTO ytm_systems (account_id, system_number, name, password, token, token_status, auth_type, sort_order, last_used_at)
-         VALUES (?1, ?2, COALESCE(?3, ''), COALESCE(?4, ''), COALESCE(?5, ''), 'ok', COALESCE(?6, 'temp'), ?7, datetime('now'))
+        `INSERT INTO ytm_systems (account_id, system_number, name, password, token, token_status, auth_type, sort_order, last_used_at, perm_token)
+         VALUES (?1, ?2, COALESCE(?3, ''), COALESCE(?4, ''), COALESCE(?5, ''), 'ok', COALESCE(?6, 'temp'), ?7, datetime('now'), COALESCE(?8, ''))
          ON CONFLICT (account_id, system_number) DO UPDATE SET
             name = CASE WHEN ?3 IS NOT NULL AND ?3 != '' THEN ?3 ELSE name END,
             password = COALESCE(NULLIF(?4, ''), password),
             token = COALESCE(?5, token),
             token_status = CASE WHEN ?5 IS NOT NULL AND ?5 != '' THEN 'ok' ELSE token_status END,
             auth_type = COALESCE(?6, auth_type),
+            perm_token = COALESCE(NULLIF(?8, ''), perm_token),
             updated_at = datetime('now')`
-    ).bind(acc.id, number, name, password, token, authType, count.c).run();
+    ).bind(acc.id, number, name, password, token, authType, count.c, permToken || null).run();
     return { row: await env.DB.prepare('SELECT * FROM ytm_systems WHERE account_id = ? AND system_number = ?').bind(acc.id, number).first() };
 }
 
@@ -517,13 +524,14 @@ export async function handleApi(request, env, path) {
         const token = typeof b.token === 'string' ? b.token.slice(0, 500) : null;
         let authType = password ? 'password' : null;
         if (!password && token) {
-            const known = await env.DB.prepare('SELECT password FROM ytm_systems WHERE account_id = ? AND system_number = ?').bind(acc.id, number).first();
-            if (!known || !known.password) {
+            const known = await env.DB.prepare('SELECT password, perm_token FROM ytm_systems WHERE account_id = ? AND system_number = ?').bind(acc.id, number).first();
+            if (!known || known.perm_token !== token) {
                 const mfa = await yemotCall(env, 'MFASession', { token, action: 'isPass' });
-                authType = isPermanentReason(mfa.passReason) ? 'permanent' : 'temp';
+                const perm = isPermanentReason(mfa.passReason);
+                authType = perm ? 'permanent' : (known && known.password ? null : 'temp');
             }
         }
-        const r = await upsertSystem(env, acc, { number, name: b.name === undefined ? null : str(b.name, 120), password, token, authType });
+        const r = await upsertSystem(env, acc, { number, name: b.name === undefined ? null : str(b.name, 120), password, token, authType, permToken: authType === 'permanent' ? token : null });
         if (r.error) return fail(r.error);
         return json({ ok: true, system: publicSystem(r.row) });
     }
@@ -536,7 +544,7 @@ export async function handleApi(request, env, path) {
             const token = b.token.trim().slice(0, 500);
             const info = await yemotInspectToken(env, token);
             if (info.error) return fail('הטוקן לא התקבל בימות: ' + info.error, 422);
-            const r = await upsertSystem(env, acc, { number: info.number, name: name || info.name, password: null, token, authType: info.authType });
+            const r = await upsertSystem(env, acc, { number: info.number, name: name || info.name, password: null, token, authType: info.authType, permToken: info.authType === 'permanent' ? token : null });
             if (r.error) return fail(r.error);
             return json({ ok: true, system: publicSystem(r.row), tokenKind: info.authType });
         }
@@ -546,7 +554,9 @@ export async function handleApi(request, env, path) {
         const login = await yemotLogin(env, number, password);
         if (login.error) return fail('ההתחברות למערכת נכשלה: ' + login.error, 422);
         if (!name) name = await yemotSystemName(env, login.token);
-        const r = await upsertSystem(env, acc, { number, name, password, token: login.token, authType: 'password' });
+        const prev = await env.DB.prepare('SELECT perm_token FROM ytm_systems WHERE account_id = ? AND system_number = ?').bind(acc.id, number).first();
+        const keepPerm = prev && prev.perm_token && await tokenAlive(env, prev.perm_token);
+        const r = await upsertSystem(env, acc, { number, name, password, token: keepPerm ? prev.perm_token : login.token, authType: 'password' });
         if (r.error) return fail(r.error);
         return json({ ok: true, system: publicSystem(r.row) });
     }
@@ -585,9 +595,11 @@ export async function handleApi(request, env, path) {
             if (!password) return fail('יש להזין סיסמה');
             const r = await yemotLogin(env, row.system_number, password);
             if (r.error) return fail('הסיסמה לא התקבלה בימות: ' + r.error, 422);
+            // יש טוקן קבוע תקין? הוא נשאר הטוקן הפעיל, והסיסמה נשמרת לגיבוי
+            const token = row.perm_token && await tokenAlive(env, row.perm_token) ? row.perm_token : r.token;
             await env.DB.prepare(`UPDATE ytm_systems SET password = ?, token = ?, token_status = 'ok', auth_type = 'password', updated_at = datetime('now') WHERE id = ?`)
-                .bind(password, r.token, row.id).run();
-            return json({ ok: true, system: publicSystem({ ...row, password, token: r.token, token_status: 'ok', auth_type: 'password' }) });
+                .bind(password, token, row.id).run();
+            return json({ ok: true, system: publicSystem({ ...row, password, token, token_status: 'ok', auth_type: 'password' }) });
         }
         if (action === 'token' && method === 'POST') {
             const token = str((await readBody(request)).token, 500);
@@ -596,21 +608,32 @@ export async function handleApi(request, env, path) {
             if (info.error) return fail('הטוקן לא התקבל בימות: ' + info.error, 422);
             if (info.number !== row.system_number) return fail(`הטוקן שייך למערכת ${info.number} ולא ל-${row.system_number}`, 422);
             // טוקן קבוע הופך לדרך החיבור; טוקן זמני רק מחליף את הנוכחי (הסיסמה נשארת לחידוש)
-            const authType = info.authType === 'permanent' ? 'permanent' : (row.password ? 'password' : 'temp');
-            await env.DB.prepare(`UPDATE ytm_systems SET token = ?, token_status = 'ok', auth_type = ?, updated_at = datetime('now') WHERE id = ?`)
-                .bind(token, authType, row.id).run();
-            return json({ ok: true, system: publicSystem({ ...row, token, token_status: 'ok', auth_type: authType }), tokenKind: info.authType });
+            const perm = info.authType === 'permanent';
+            const authType = perm ? 'permanent' : (row.password ? 'password' : 'temp');
+            const permToken = perm ? token : row.perm_token;
+            await env.DB.prepare(`UPDATE ytm_systems SET token = ?, token_status = 'ok', auth_type = ?, perm_token = ?, updated_at = datetime('now') WHERE id = ?`)
+                .bind(token, authType, permToken || '', row.id).run();
+            return json({ ok: true, system: publicSystem({ ...row, token, token_status: 'ok', auth_type: authType, perm_token: permToken }), tokenKind: info.authType });
         }
+        // חידוש חיבור: קודם הטוקן הקבוע, ואם הוא לא עובד - הסיסמה השמורה
         if (action === 'relogin' && method === 'POST') {
-            if (!row.password) return fail(row.auth_type === 'permanent' ? 'הטוקן הקבוע של המערכת לא בתוקף. יש להזין טוקן חדש או סיסמה' : 'לא נשמרה סיסמה למערכת זו', 409);
+            if (!row.password && !row.perm_token) return fail(row.auth_type === 'permanent' ? 'הטוקן הקבוע של המערכת לא בתוקף. יש להזין טוקן חדש או סיסמה' : 'לא נשמרה סיסמה או טוקן קבוע למערכת זו', 409);
+            if (row.perm_token && await tokenAlive(env, row.perm_token)) {
+                await env.DB.prepare(`UPDATE ytm_systems SET token = ?, token_status = 'ok', updated_at = datetime('now') WHERE id = ?`).bind(row.perm_token, row.id).run();
+                return json({ ok: true, via: 'token', system: publicSystem({ ...row, token: row.perm_token, token_status: 'ok' }) });
+            }
+            if (!row.password) {
+                await env.DB.prepare(`UPDATE ytm_systems SET token_status = 'expired', updated_at = datetime('now') WHERE id = ?`).bind(row.id).run();
+                return fail('הטוקן הקבוע של המערכת לא בתוקף ולא נשמרה סיסמה. יש להזין טוקן חדש או סיסמה', 409);
+            }
             const r = await yemotLogin(env, row.system_number, row.password);
             if (r.error) {
                 await env.DB.prepare(`UPDATE ytm_systems SET token_status = 'expired', updated_at = datetime('now') WHERE id = ?`).bind(row.id).run();
-                return fail('ההתחברות מחדש לימות נכשלה: ' + r.error, 502);
+                return fail('ההתחברות מחדש לימות נכשלה' + (row.perm_token ? ' (גם הטוקן הקבוע וגם הסיסמה)' : '') + ': ' + r.error, 502);
             }
             await env.DB.prepare(`UPDATE ytm_systems SET token = ?, token_status = 'ok', updated_at = datetime('now') WHERE id = ?`)
                 .bind(r.token, row.id).run();
-            return json({ ok: true, system: publicSystem({ ...row, token: r.token, token_status: 'ok' }) });
+            return json({ ok: true, via: 'password', system: publicSystem({ ...row, token: r.token, token_status: 'ok' }) });
         }
     }
 

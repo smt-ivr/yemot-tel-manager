@@ -118,8 +118,6 @@ td.nm-row-act > * { margin-right: 4px; }
 @media (max-width: 640px) {
     .nm-tools { justify-content: stretch; }
     .nm-tools .tz-search { max-width: none; }
-    .nm-table th:nth-child(4), .nm-table td:nth-child(4) { display: none; }
-    td.nm-row-act .am-btn span { display: none; }
     .nm-big { font-size: 1.25rem; }
     .tz-stats.cp-grid { grid-template-columns: repeat(3, 1fr); gap: 8px; }
     .cp-grid > div { padding: 8px 10px; }

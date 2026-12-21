@@ -56,11 +56,14 @@
         try { storage.setItem(key, JSON.stringify(list)); } catch (e) { /* ignore */ }
     }
 
+    // אפשר לחדש חיבור לבד: יש טוקן קבוע (נבדק ראשון) או סיסמה שמורה
+    const canRenew = s => !!(s && (s.hasPassword || s.hasPermToken || s.canRenew));
+
     function fromServer(s) {
         return {
             id: s.number, name: s.name, username: s.number,
             token: s.tokenStatus === 'expired' ? '' : s.token,
-            hasPassword: s.hasPassword, persist: true,
+            hasPassword: s.hasPassword, canRenew: canRenew(s), persist: true,
         };
     }
 
@@ -164,7 +167,7 @@
     window.accountsTryRelogin = async function (token) {
         if (!server || !token) return null;
         const sys = server.systems.find(s => s.token === token);
-        if (!sys || !sys.hasPassword) return null;
+        if (!sys || !canRenew(sys)) return null;
         const last = reloginAt.get(sys.number) || 0;
         if (Date.now() - last < 60000) return null;
         reloginAt.set(sys.number, Date.now());
@@ -274,7 +277,7 @@
         if (!sys) return 'cancel';
         const label = sys.name ? sys.name + ' · ' + id : id;
         if (sys.tokenStatus === 'expired' || !sys.token) {
-            if (!sys.hasPassword) { closePicker(); addAccount(id); return 'cancel'; }
+            if (!canRenew(sys)) { closePicker(); addAccount(id); return 'cancel'; }
             try {
                 const r = await api('systems/' + encodeURIComponent(id) + '/relogin', 'POST');
                 upsertServerCache(r.system);
@@ -288,7 +291,7 @@
         const gate = window.ytmMfaGate ? await window.ytmMfaGate(sys.token, label) : 'ok';
         if (gate === 'other' && !document.getElementById('system-picker')) pickSystem();
         if (gate === 'cancel' || gate === 'other') return gate;
-        if (gate === 'error' && sys.hasPassword) {
+        if (gate === 'error' && canRenew(sys)) {
             // טוקן שנפסל אצל ימות - מנסים פעם אחת לחדש עם הסיסמה
             try {
                 const r = await api('systems/' + encodeURIComponent(id) + '/relogin', 'POST');
@@ -343,7 +346,7 @@
         el.id = 'system-picker';
         el.className = 'login-wrapper';
         const status = s => s.tokenStatus === 'expired'
-            ? (s.hasPassword ? '<span class="sp-st warn">יתחבר מחדש אוטומטית</span>' : '<span class="sp-st bad">נדרשת התחברות</span>')
+            ? (canRenew(s) ? '<span class="sp-st warn">יתחבר מחדש אוטומטית</span>' : '<span class="sp-st bad">נדרשת התחברות</span>')
             : (s.authType === 'permanent' ? '<span class="sp-st ok">טוקן קבוע</span>' : '<span class="sp-st ok">מחובר</span>');
         const last = store.get(localStorage, LAST_SYSTEM_KEY);
         el.innerHTML = `
@@ -408,7 +411,7 @@
         let acc = all().find(a => a.id === id);
         if (!acc) return;
         if (server) { closeMenu(); return enterSystem(id, false); }
-        if (!acc.token && server && acc.hasPassword) {
+        if (!acc.token && server && canRenew(acc)) {
             // מנסים לחדש את הטוקן עם הסיסמה השמורה לפני שמבקשים להתחבר
             showSwitching(acc);
             try {
@@ -564,7 +567,7 @@
                                 <i class="fas ${cur && a.id === cur.id ? 'fa-circle-check' : (a.token ? 'fa-circle' : 'fa-circle-exclamation')}"></i>
                                 <span class="acc-row-text">
                                     <span class="acc-row-name">${esc(a.name || a.id)}</span>
-                                    <span class="acc-row-sub">${esc(a.id)}${a.token ? '' : (a.hasPassword ? ' · יתחבר מחדש אוטומטית' : ' · נדרשת התחברות')}${a.persist ? '' : ' · ללשונית זו בלבד'}</span>
+                                    <span class="acc-row-sub">${esc(a.id)}${a.token ? '' : (canRenew(a) ? ' · יתחבר מחדש אוטומטית' : ' · נדרשת התחברות')}${a.persist ? '' : ' · ללשונית זו בלבד'}</span>
                                 </span>
                             </button>
                             <button class="acc-remove" type="button" data-remove="${esc(a.id)}" title="הסר מהרשימה"><i class="fas fa-xmark"></i></button>
@@ -599,6 +602,7 @@
     function missingPw() { return server ? server.systems.filter(s => !s.hasPassword && s.authType !== 'permanent').length : 0; }
 
     function authTag(s) {
+        if (s.authType === 'permanent' && s.hasPassword) return '<span class="am-tag ok" title="בחידוש חיבור מנסים קודם את הטוקן הקבוע, ואם הוא לא עובד - את הסיסמה"><i class="fas fa-infinity"></i> טוקן קבוע + סיסמה לגיבוי</span>';
         if (s.authType === 'permanent') return '<span class="am-tag ok"><i class="fas fa-infinity"></i> טוקן קבוע</span>';
         if (s.hasPassword) return '<span class="am-tag ok"><i class="fas fa-key"></i> סיסמה שמורה</span>';
         return '<span class="am-tag warn">טוקן זמני, אין סיסמה</span>';
@@ -975,7 +979,7 @@
         if (!activeToken() && server.systems.length) {
             const last = store.get(localStorage, LAST_SYSTEM_KEY);
             const target = server.systems.find(s => s.number === last) || server.systems[0];
-            if (target.tokenStatus === 'expired' && target.hasPassword) {
+            if (target.tokenStatus === 'expired' && canRenew(target)) {
                 try {
                     const r = await api('systems/' + encodeURIComponent(target.number) + '/relogin', 'POST');
                     upsertServerCache(r.system);
@@ -1138,7 +1142,7 @@
                                     ${cur && cur.id === s.number ? '' : `<button type="button" class="am-btn" data-a="switch" title="עבור למערכת"><i class="fas fa-right-to-bracket"></i><span>כניסה</span></button>`}
                                     <button type="button" class="am-btn" data-a="token" title="הזנת טוקן קבוע או זמני"><i class="fas fa-ticket"></i><span>טוקן</span></button>
                                     <button type="button" class="am-btn ${s.hasPassword || s.authType === 'permanent' ? '' : 'primary'}" data-a="password" title="${s.hasPassword ? 'עדכון סיסמה' : 'הוספת סיסמה'}"><i class="fas fa-key"></i><span>${s.hasPassword ? 'סיסמה' : 'הוסף סיסמה'}</span></button>
-                                    ${s.hasPassword ? `<button type="button" class="am-btn" data-a="relogin" title="חידוש החיבור עכשיו"><i class="fas fa-rotate"></i><span>חדש חיבור</span></button>` : ''}
+                                    ${canRenew(s) ? `<button type="button" class="am-btn" data-a="relogin" title="חידוש החיבור עכשיו"><i class="fas fa-rotate"></i><span>חדש חיבור</span></button>` : ''}
                                     <button type="button" class="am-btn" data-a="rename" title="שינוי שם"><i class="fas fa-pen"></i><span>שם</span></button>
                                     <button type="button" class="am-btn danger" data-a="delete" title="הסרה מהחשבון"><i class="fas fa-trash"></i></button>
                                 </div>
@@ -1288,7 +1292,7 @@
                         upsertServerCache(r.system);
                         afterTokenChange(r.system);
                         render();
-                        msg('החיבור חודש בהצלחה', 'success');
+                        msg(r.via === 'token' ? 'החיבור חודש עם הטוקן הקבוע' : (r.system.hasPermToken ? 'הטוקן הקבוע לא עבד - החיבור חודש עם הסיסמה השמורה' : 'החיבור חודש עם הסיסמה השמורה'), 'success');
                     });
                 }
             });

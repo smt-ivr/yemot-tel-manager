@@ -110,6 +110,33 @@
         finally { if (btn.isConnected) { btn.disabled = false; btn.innerHTML = old; } }
     }
 
+    // טבלאות במובייל: כל תא מקבל את שם העמודה (data-l) כדי להציג את השורה ככרטיס
+    function labelTables(root) {
+        (root || document).querySelectorAll('table.tz-table, table.ymgr-table').forEach(t => {
+            const heads = Array.from(t.querySelectorAll('thead th')).map(th => th.textContent.trim());
+            t.classList.toggle('rt-cards', heads.length >= 4);
+            if (heads.length < 4) return;
+            t.querySelectorAll('tbody tr').forEach(tr => {
+                if (tr.dataset.rtl === '1') return;
+                const cells = tr.children;
+                if (cells.length === 1 && cells[0].colSpan > 1) { tr.classList.add('rt-msg'); return; }
+                Array.from(cells).forEach((td, i) => { if (!td.hasAttribute('data-l')) td.setAttribute('data-l', heads[i] || ''); });
+                tr.dataset.rtl = '1';
+            });
+        });
+    }
+    let rtPending = false;
+    new MutationObserver(() => {
+        if (rtPending) return;
+        rtPending = true;
+        requestAnimationFrame(() => {
+            rtPending = false;
+            labelTables();
+            const d = document.getElementById('dashboard-screen');
+            if (document.body) document.body.classList.toggle('in-dash', !!d && d.style.display !== 'none' && d.offsetParent !== null);
+        });
+    }).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['style'] });
+
     window.ytm = {
         API, TOKEN, esc, call, localNum, callerIds, callerOptions, download, modal, loader, fmtNum, toast, busy,
         dialog: o => window.fmDialog(o),
