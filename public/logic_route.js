@@ -3,6 +3,8 @@
 //    #/<מספר מערכת>/files/<נתיב התיקייה>    סייר הקבצים
 //    #/<מספר מערכת>/conf                    חדר ועידה
 //    #/<מספר מערכת>/tzintuk                 צינתוקים
+//    #/<מספר מערכת>/numbers                 מספרי גישה
+//    #/<מספר מערכת>/campaigns               קמפיינים
 //  כפתורי "אחורה" ו"קדימה" בדפדפן עוברים בין התיקיות.
 // =====================================================================
 (function () {
@@ -16,6 +18,8 @@
         const r = { system: parts[0], tab: 'fm', path: '/' };
         if (parts[1] === 'conf') r.tab = 'conf';
         else if (parts[1] === 'tzintuk') r.tab = 'tz';
+        else if (parts[1] === 'numbers') r.tab = 'num';
+        else if (parts[1] === 'campaigns') r.tab = 'camp';
         else if (parts[1] === 'files') r.path = '/' + parts.slice(2).join('/');
         return r;
     }
@@ -25,6 +29,8 @@
         const enc = s => encodeURIComponent(s).replace(/%40/g, '@');
         if (tab === 'conf') return `#/${enc(system)}/conf`;
         if (tab === 'tz') return `#/${enc(system)}/tzintuk`;
+        if (tab === 'num') return `#/${enc(system)}/numbers`;
+        if (tab === 'camp') return `#/${enc(system)}/campaigns`;
         const segs = String(path || '/').split('/').filter(Boolean).map(enc);
         return `#/${enc(system)}/files${segs.length ? '/' + segs.join('/') : ''}`;
     }
@@ -91,7 +97,7 @@
     const origTab = window.switchDashboardTab;
     if (origTab) {
         window.switchDashboardTab = function (tab) {
-            currentTab = (tab === 'conf' || tab === 'tz') ? tab : 'fm';
+            currentTab = ['conf', 'tz', 'num', 'camp'].includes(tab) ? tab : 'fm';
             const r = origTab.apply(this, arguments);
             write(true);
             return r;
