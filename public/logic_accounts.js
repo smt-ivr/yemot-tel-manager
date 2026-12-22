@@ -931,6 +931,17 @@
         if (acc && (!cur || cur.id !== acc.id)) setActive(acc);
     }
 
+    // הגיעו בלחיצה מהאזור האישי של SMT (smti.uk/my): מחליפים אישור חתום בחיבור רגיל. לא הצליח? נשארים במסך הכניסה הרגיל
+    async function smtEnter(project, exchange) {
+      if (location.hash !== '#smt') return;
+      history.replaceState(null, '', location.pathname + location.search);
+      try {
+        const r = await fetch('/my/api/pass', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ to: project }), signal: AbortSignal.timeout(8000) });
+        const { pass } = await r.json();
+        if (pass) await exchange(pass);
+      } catch (e) { /* מסך הכניסה הרגיל */ }
+    }
+
     // נקרא מ-logic_auth.js לפני ההתחברות האוטומטית
     window.accountsInit = async function () {
         try {
@@ -939,6 +950,12 @@
             registrationOpen = cfg.registrationOpen !== false;
         } catch (e) { /* השרת לא זמין - ממשיכים במצב בדפדפן */ return; }
 
+        await smtEnter('yemot', async credential => {
+            const r = await api('google', 'POST', { credential });
+            store.set(localStorage, SESSION_KEY, r.session);
+            store.del(localStorage, LOCAL_MODE_KEY);
+            store.del(localStorage, ADMIN_BACK_KEY);
+        });
         const linkGate = await handleMailLink();
 
         // כניסה עם טוקן/סיסמה בכתובת - לא מציגים את מסך החשבון
