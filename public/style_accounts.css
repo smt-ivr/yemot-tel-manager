@@ -318,3 +318,4 @@ body.ytm-picking { overflow: hidden; }
 .ym-site-btn:hover { background: #dbeafe; color: #1e3a8a; }
 .acc-site { color: #1d4ed8 !important; }
 @media (max-width: 768px) { .ym-site-btn { width: 32px; padding: 0; justify-content: center; } .ym-site-btn span { display: none; } }
+.am-tag.muted { background: #f8fafc; color: #94a3b8; }

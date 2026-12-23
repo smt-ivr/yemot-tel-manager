@@ -99,6 +99,7 @@ function publicSystem(s) {
         tokenStatus: s.token_status,
         hasPassword: !!s.password,
         hasPermToken: !!s.perm_token,
+        permTokenTail: s.perm_token ? String(s.perm_token).slice(-4) : null,
         authType: s.perm_token ? 'permanent' : (s.auth_type === 'permanent' ? 'temp' : (s.auth_type || (s.password ? 'password' : 'temp'))),
         lastUsedAt: s.last_used_at,
     };
@@ -561,7 +562,7 @@ export async function handleApi(request, env, path) {
         return json({ ok: true, system: publicSystem(r.row) });
     }
 
-    const m = path.match(/^\/api\/systems\/([^/]+)(?:\/(relogin|used|expired|password|name|token|site-login))?$/);
+    const m = path.match(/^\/api\/systems\/([^/]+)(?:\/(relogin|used|expired|password|name|token|perm-token|site-login))?$/);
     if (m) {
         const number = decodeURIComponent(m[1]);
         const action = m[2];
@@ -600,6 +601,29 @@ export async function handleApi(request, env, path) {
             await env.DB.prepare(`UPDATE ytm_systems SET password = ?, token = ?, token_status = 'ok', auth_type = 'password', updated_at = datetime('now') WHERE id = ?`)
                 .bind(password, token, row.id).run();
             return json({ ok: true, system: publicSystem({ ...row, password, token, token_status: 'ok', auth_type: 'password' }) });
+        }
+        // טוקן קבוע: נשמר בשדה משלו. משתנה רק כשהמשתמש מזין טוקן קבוע חדש או מוחק אותו במפורש
+        if (action === 'perm-token' && method === 'POST') {
+            const token = str((await readBody(request)).token, 500);
+            if (!token) return fail('יש להזין טוקן קבוע');
+            const info = await yemotInspectToken(env, token);
+            if (info.error) return fail('הטוקן לא התקבל בימות: ' + info.error, 422);
+            if (info.number !== row.system_number) return fail(`הטוקן שייך למערכת ${info.number} ולא ל-${row.system_number}`, 422);
+            if (info.authType !== 'permanent') return fail('זה טוקן זמני ולא טוקן קבוע. טוקן קבוע יוצרים באתר הניהול של ימות (מפתחות API)', 422, { code: 'not_permanent' });
+            await env.DB.prepare(`UPDATE ytm_systems SET perm_token = ?, token = ?, token_status = 'ok', auth_type = 'permanent', updated_at = datetime('now') WHERE id = ?`)
+                .bind(token, token, row.id).run();
+            return json({ ok: true, system: publicSystem({ ...row, perm_token: token, token, token_status: 'ok', auth_type: 'permanent' }) });
+        }
+        if (action === 'perm-token' && method === 'DELETE') {
+            let token = row.token, status = row.token_status;
+            if (row.perm_token && row.token === row.perm_token) {
+                // הטוקן הפעיל היה הטוקן הקבוע - עוברים לסיסמה אם יש
+                const r = row.password ? await yemotLogin(env, row.system_number, row.password) : { error: 'no password' };
+                if (r.error) { token = ''; status = 'expired'; } else { token = r.token; status = 'ok'; }
+            }
+            await env.DB.prepare(`UPDATE ytm_systems SET perm_token = '', token = ?, token_status = ?, auth_type = ?, updated_at = datetime('now') WHERE id = ?`)
+                .bind(token, status, row.password ? 'password' : 'temp', row.id).run();
+            return json({ ok: true, system: publicSystem({ ...row, perm_token: '', token, token_status: status }) });
         }
         if (action === 'token' && method === 'POST') {
             const token = str((await readBody(request)).token, 500);

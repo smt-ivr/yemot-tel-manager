@@ -602,10 +602,13 @@
     function missingPw() { return server ? server.systems.filter(s => !s.hasPassword && s.authType !== 'permanent').length : 0; }
 
     function authTag(s) {
-        if (s.authType === 'permanent' && s.hasPassword) return '<span class="am-tag ok" title="בחידוש חיבור מנסים קודם את הטוקן הקבוע, ואם הוא לא עובד - את הסיסמה"><i class="fas fa-infinity"></i> טוקן קבוע + סיסמה לגיבוי</span>';
-        if (s.authType === 'permanent') return '<span class="am-tag ok"><i class="fas fa-infinity"></i> טוקן קבוע</span>';
-        if (s.hasPassword) return '<span class="am-tag ok"><i class="fas fa-key"></i> סיסמה שמורה</span>';
-        return '<span class="am-tag warn">טוקן זמני, אין סיסמה</span>';
+        // טוקן קבוע וסיסמה מוצגים בנפרד. בחידוש חיבור: קודם הטוקן הקבוע, אחר כך הסיסמה
+        const perm = s.hasPermToken
+            ? `<span class="am-tag ok" title="נשמר בנפרד ולא נדרס בהתחברות עם סיסמה"><i class="fas fa-infinity"></i> טוקן קבוע <span dir="ltr">••••${esc(s.permTokenTail || '')}</span></span>`
+            : '<span class="am-tag muted"><i class="fas fa-infinity"></i> אין טוקן קבוע</span>';
+        const pw = s.hasPassword ? '<span class="am-tag ok"><i class="fas fa-key"></i> סיסמה שמורה</span>' : '<span class="am-tag muted"><i class="fas fa-key"></i> אין סיסמה</span>';
+        const warn = !s.hasPermToken && !s.hasPassword ? '<span class="am-tag warn">טוקן זמני בלבד</span>' : '';
+        return perm + pw + warn;
     }
 
     function openMenu() {
@@ -1140,7 +1143,9 @@
                                 </div>
                                 <div class="am-sys-actions">
                                     ${cur && cur.id === s.number ? '' : `<button type="button" class="am-btn" data-a="switch" title="עבור למערכת"><i class="fas fa-right-to-bracket"></i><span>כניסה</span></button>`}
-                                    <button type="button" class="am-btn" data-a="token" title="הזנת טוקן קבוע או זמני"><i class="fas fa-ticket"></i><span>טוקן</span></button>
+                                    <button type="button" class="am-btn" data-a="perm" title="${s.hasPermToken ? 'החלפת הטוקן הקבוע' : 'הוספת טוקן קבוע - לא נדרס בהתחברות עם סיסמה'}"><i class="fas fa-infinity"></i><span>${s.hasPermToken ? 'החלף טוקן קבוע' : 'טוקן קבוע'}</span></button>
+                                    ${s.hasPermToken ? '<button type="button" class="am-btn danger" data-a="perm-del" title="מחיקת הטוקן הקבוע"><i class="fas fa-infinity"></i><span>מחק טוקן קבוע</span></button>' : ''}
+                                    <button type="button" class="am-btn" data-a="token" title="טוקן זמני - מחליף רק את החיבור הנוכחי"><i class="fas fa-ticket"></i><span>טוקן זמני</span></button>
                                     <button type="button" class="am-btn ${s.hasPassword || s.authType === 'permanent' ? '' : 'primary'}" data-a="password" title="${s.hasPassword ? 'עדכון סיסמה' : 'הוספת סיסמה'}"><i class="fas fa-key"></i><span>${s.hasPassword ? 'סיסמה' : 'הוסף סיסמה'}</span></button>
                                     ${canRenew(s) ? `<button type="button" class="am-btn" data-a="relogin" title="חידוש החיבור עכשיו"><i class="fas fa-rotate"></i><span>חדש חיבור</span></button>` : ''}
                                     <button type="button" class="am-btn" data-a="rename" title="שינוי שם"><i class="fas fa-pen"></i><span>שם</span></button>
@@ -1217,8 +1222,8 @@
             const f = row.querySelector('.am-inline');
             f.hidden = false;
             f.classList.add('am-editing');
-            f.innerHTML = kind === 'token'
-                ? `<input class="simple-input" name="v" dir="ltr" placeholder="טוקן קבוע או זמני למערכת ${esc(n)}" autocomplete="off" required>
+            f.innerHTML = kind === 'token' || kind === 'perm'
+                ? `<input class="simple-input" name="v" dir="ltr" placeholder="${kind === 'perm' ? 'טוקן קבוע' : 'טוקן זמני'} למערכת ${esc(n)}" autocomplete="off" required>
                    <button class="am-btn primary" type="submit"><i class="fas fa-check"></i><span>שמור</span></button>
                    <button class="am-btn" type="button" data-cancel><span>ביטול</span></button>`
                 : kind === 'password'
@@ -1233,13 +1238,14 @@
                 e.preventDefault();
                 const v = f.v.value;
                 act(f.querySelector('[type=submit]'), async () => {
-                    const body = kind === 'password' ? { password: v } : kind === 'token' ? { token: v } : { name: v };
-                    const r = await api('systems/' + encodeURIComponent(n) + '/' + kind.replace('rename', 'name'), 'POST', body);
+                    const body = kind === 'password' ? { password: v } : (kind === 'token' || kind === 'perm') ? { token: v } : { name: v };
+                    const r = await api('systems/' + encodeURIComponent(n) + '/' + ({ rename: 'name', perm: 'perm-token' }[kind] || kind), 'POST', body);
                     upsertServerCache(r.system);
                     afterTokenChange(r.system);
                     render();
                     msg(kind === 'password' ? 'הסיסמה נבדקה מול ימות ונשמרה'
-                        : kind === 'token' ? (r.tokenKind === 'permanent' ? 'נשמר טוקן קבוע - החיבור לא יתנתק' : 'נשמר טוקן זמני')
+                        : kind === 'perm' ? 'הטוקן הקבוע נשמר בנפרד - התחברות עם סיסמה לא תדרוס אותו'
+                        : kind === 'token' ? (r.tokenKind === 'permanent' ? 'זה התגלה כטוקן קבוע ונשמר כטוקן הקבוע של המערכת' : 'נשמר טוקן זמני (הטוקן הקבוע, אם יש, לא השתנה)')
                         : 'השם עודכן', 'success');
                 });
             };
@@ -1264,7 +1270,17 @@
                 const row = sysRow(b);
                 const n = row.dataset.n;
                 const a = b.dataset.a;
-                if (a === 'password' || a === 'rename' || a === 'token') return inlineForm(row, a);
+                if (a === 'password' || a === 'rename' || a === 'token' || a === 'perm') return inlineForm(row, a);
+                if (a === 'perm-del') {
+                    if (!confirm('למחוק את הטוקן הקבוע של המערכת ' + n + '? אחרי המחיקה החיבור יתחדש רק עם הסיסמה השמורה.')) return;
+                    return act(b, async () => {
+                        const r = await api('systems/' + encodeURIComponent(n) + '/perm-token', 'DELETE');
+                        upsertServerCache(r.system);
+                        afterTokenChange(r.system);
+                        render();
+                        msg('הטוקן הקבוע נמחק', 'success');
+                    });
+                }
                 if (a === 'switch') { close(); return switchTo(n); }
                 if (a === 'delete') {
                     const s = server.systems.find(x => x.number === n);
