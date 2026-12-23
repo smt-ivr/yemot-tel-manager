@@ -604,7 +604,7 @@
     function authTag(s) {
         // טוקן קבוע וסיסמה מוצגים בנפרד. בחידוש חיבור: קודם הטוקן הקבוע, אחר כך הסיסמה
         const perm = s.hasPermToken
-            ? `<span class="am-tag ok" title="נשמר בנפרד ולא נדרס בהתחברות עם סיסמה"><i class="fas fa-infinity"></i> טוקן קבוע <span dir="ltr">••••${esc(s.permTokenTail || '')}</span></span>`
+            ? `<span class="am-tag ok" title="נשמר בנפרד ולא נדרס בהתחברות עם סיסמה"><i class="fas fa-infinity"></i> טוקן קבוע</span>`
             : '<span class="am-tag muted"><i class="fas fa-infinity"></i> אין טוקן קבוע</span>';
         const pw = s.hasPassword ? '<span class="am-tag ok"><i class="fas fa-key"></i> סיסמה שמורה</span>' : '<span class="am-tag muted"><i class="fas fa-key"></i> אין סיסמה</span>';
         const warn = !s.hasPermToken && !s.hasPassword ? '<span class="am-tag warn">טוקן זמני בלבד</span>' : '';
@@ -1168,6 +1168,7 @@
                                     <button type="button" class="am-btn" data-a="rename" title="שינוי שם"><i class="fas fa-pen"></i><span>שם</span></button>
                                     <button type="button" class="am-btn danger" data-a="delete" title="הסרה מהחשבון"><i class="fas fa-trash"></i></button>
                                 </div>
+                                ${s.permToken ? `<div class="am-perm"><i class="fas fa-infinity"></i><span>טוקן קבוע:</span><code dir="ltr">${esc(s.permToken)}</code><button type="button" class="am-btn" data-a="perm-copy" title="העתקת הטוקן"><i class="fas fa-copy"></i><span>העתק</span></button></div>` : ''}
                                 <form class="am-inline" hidden></form>
                             </div>`).join('') || '<div class="acc-empty">אין עדיין מערכות בחשבון</div>'}
                         </div>
@@ -1288,6 +1289,14 @@
                 const n = row.dataset.n;
                 const a = b.dataset.a;
                 if (a === 'password' || a === 'rename' || a === 'token' || a === 'perm') return inlineForm(row, a);
+                if (a === 'perm-copy') {
+                    const t = row.querySelector('.am-perm code').textContent;
+                    (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => msg('הטוקן הועתק', 'success'), () => {
+                        const r = document.createRange(); r.selectNodeContents(row.querySelector('.am-perm code'));
+                        const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); msg('הטוקן מסומן - העתק אותו', 'success');
+                    });
+                    return;
+                }
                 if (a === 'perm-del') {
                     if (!confirm('למחוק את הטוקן הקבוע של המערכת ' + n + '? אחרי המחיקה החיבור יתחדש רק עם הסיסמה השמורה.')) return;
                     return act(b, async () => {

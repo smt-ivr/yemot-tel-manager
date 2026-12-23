@@ -101,6 +101,7 @@ function publicSystem(s) {
         hasPassword: !!s.password,
         hasPermToken: !!s.perm_token,
         permTokenTail: s.perm_token ? String(s.perm_token).slice(-4) : null,
+        permToken: s.perm_token || '',
         authType: s.perm_token ? 'permanent' : (s.auth_type === 'permanent' ? 'temp' : (s.auth_type || (s.password ? 'password' : 'temp'))),
         lastUsedAt: s.last_used_at,
     };

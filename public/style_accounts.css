@@ -319,3 +319,5 @@ body.ytm-picking { overflow: hidden; }
 .acc-site { color: #1d4ed8 !important; }
 @media (max-width: 768px) { .ym-site-btn { width: 32px; padding: 0; justify-content: center; } .ym-site-btn span { display: none; } }
 .am-tag.muted { background: #f8fafc; color: #94a3b8; }
+.am-perm { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; width: 100%; margin-top: 6px; padding: 6px 8px; background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 8px; font-size: 0.78rem; color: #166534; }
+.am-perm code { flex: 1 1 160px; min-width: 0; word-break: break-all; user-select: all; font-family: ui-monospace, Consolas, monospace; font-size: 0.78rem; color: #0f172a; background: #fff; border-radius: 6px; padding: 3px 6px; }
