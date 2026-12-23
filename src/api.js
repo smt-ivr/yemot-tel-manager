@@ -30,6 +30,7 @@
 //   GET/PUT /api/admin/settings
 
 import { sendMail, verifyMail, resetMail, welcomeMail, validEmail, normalizeEmail, mailConfig } from './mail.js';
+import { smtPass } from './smt-pass.js';
 
 const YEMOT_API = 'https://www.call2all.co.il/ym/api';
 const SESSION_DAYS = 60;
@@ -109,6 +110,8 @@ function publicSystem(s) {
 async function verifyGoogle(env, credential) {
     if (!env.GOOGLE_CLIENT_ID) return { error: 'הכניסה עם Google אינה זמינה' };
     if (!credential || typeof credential !== 'string' || credential.length > 4096) return { error: 'חסר אסימון Google' };
+    const fromSmt = await smtPass(credential, 'yemot', env.GOOGLE_CLIENT_ID);
+    if (fromSmt) return { smt: true, sub: null, email: fromSmt.email.toLowerCase(), name: fromSmt.name };
     const res = await fetch(`${env.GOOGLE_TOKENINFO || 'https://oauth2.googleapis.com/tokeninfo'}?id_token=${encodeURIComponent(credential)}`);
     const g = res.ok ? await res.json().catch(() => null) : null;
     if (!g || !g.sub || !g.email || g.aud !== env.GOOGLE_CLIENT_ID || String(g.email_verified) !== 'true' || Number(g.exp) * 1000 < Date.now()) {
@@ -310,6 +313,7 @@ export async function handleApi(request, env, path) {
         // הכניסה עם Google לפי המייל של החשבון בלבד
         let acc = await env.DB.prepare('SELECT * FROM ytm_accounts WHERE email = ? COLLATE NOCASE').bind(g.email).first();
         if (!acc) {
+            if (g.smt) return fail('אין חשבון עם המייל ' + g.email, 403);
             const s = await getSettings(env);
             if (s.registration_open !== '1') return fail('אין חשבון עם המייל ' + g.email + ', ופתיחת חשבונות חדשים סגורה כרגע', 403);
             const username = await internalUsername(env, g.email);
@@ -320,10 +324,10 @@ export async function handleApi(request, env, path) {
         }
         if (acc.status === 'blocked') return fail('החשבון חסום. לפרטים פנו למנהל האתר', 403, { code: 'blocked' });
         // Google אימת את הכתובת
-        await env.DB.prepare(`UPDATE ytm_accounts SET google_email = ?, google_sub = ?, email_verified = 1, failed_logins = 0, last_login_at = datetime('now') WHERE id = ?`)
-            .bind(g.email, g.sub, acc.id).run();
+        await env.DB.prepare(`UPDATE ytm_accounts SET google_email = COALESCE(?, google_email), google_sub = COALESCE(?, google_sub), email_verified = 1, failed_logins = 0, last_login_at = datetime('now') WHERE id = ?`)
+            .bind(g.smt ? null : g.email, g.sub, acc.id).run();
         const session = await createSession(env, acc.id, request);
-        return json({ ok: true, session, account: publicAccount({ ...acc, google_email: g.email }) });
+        return json({ ok: true, session, account: publicAccount({ ...acc, google_email: g.smt ? acc.google_email : g.email }) });
     }
 
     if (path === '/api/register' && method === 'POST') {
