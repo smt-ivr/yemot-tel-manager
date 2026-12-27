@@ -133,3 +133,13 @@ td.nm-row-act > * { margin-right: 4px; }
 .card-header-tabs::-webkit-scrollbar { display: none; }
 .card-header-tabs .tab-item { white-space: nowrap; flex-shrink: 0; }
 .cp-phonly .cp-listonly { display: none !important; }
+
+/* שורת נתונים ממלאת את הרוחב, בצורה אחידה */
+.tz-stats:not(.cp-grid) { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; }
+.tz-stats:not(.cp-grid) > div { min-width: 0; }
+@media (max-width: 760px) {
+    .tz-stats:not(.cp-grid) { grid-template-columns: repeat(2, 1fr); gap: 8px; }
+    .tz-stats > div { padding: 8px 12px !important; }
+    .tz-stats b { font-size: 1.2rem !important; }
+    .tz-head-actions [data-c=reload], .tz-head-actions .am-btn:has(> i.fa-rotate:only-child) { flex: 0 0 44px !important; }
+}

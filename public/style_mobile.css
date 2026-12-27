@@ -195,3 +195,59 @@ body.in-dash #app-version-badge { display: none; }
     .nav-logo { flex-direction: column; gap: 1px !important; align-items: center; }
     .header-logo-img { height: 28px !important; }
 }
+
+/* ===== כותרת קומפקטית ואזור עבודה במלוא המסך ===== */
+.hdr-more { display: none; }
+
+/* מסך בינוני (מחשב נייד / טאבלט): שורה עליונה - לוגו ופעולות, ומתחתיה פס פרטים אחד */
+@media (max-width: 1500px) and (min-width: 761px) {
+    .main-header {
+        grid-template-columns: auto 1fr; grid-template-areas: "brand side" "info info";
+        row-gap: 4px; padding: 6px 14px 7px; min-height: 0;
+    }
+    .header-section.right { grid-area: brand; border-left: none; padding-left: 0; }
+    .header-section.left { grid-area: side; border-right: none; padding-right: 0; }
+    .header-section.center { grid-area: info; padding: 0; gap: 0; border-top: 1px solid #cdd5df; padding-top: 6px; }
+    #reseller-logo-placeholder { display: none; }
+    .header-rows-wrapper { flex-direction: row; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px; width: 100%; }
+    .header-row { width: auto; gap: 6px; margin: 0 !important; }
+    .header-logo-img { height: 40px; }
+    .main-layout.full-screen-layout { margin: 12px 14px; }
+}
+@media (max-width: 1100px) and (min-width: 761px) { .token-wrapper { width: 170px; } }
+
+/* מסך נמוך או טלפון: הדף נגלל, הכותרת עולה למעלה ואזור העבודה ממלא את כל המסך */
+@media (max-height: 900px) and (min-width: 761px) {
+    .dashboard-wrapper { height: auto !important; min-height: 100vh; }
+    .main-layout.full-screen-layout { flex: none; height: calc(100vh - 24px); height: calc(100dvh - 24px); }
+    .tab-item { padding-top: 11px; padding-bottom: 11px; }
+}
+@media (max-width: 760px) {
+    .dashboard-wrapper { height: auto !important; min-height: 100vh; }
+    .main-layout.full-screen-layout { flex: none; height: calc(100vh - 16px); height: calc(100dvh - 16px); }
+
+    /* פרטי המערכת בפס אחד שנגלל לצד; החץ פותח את כולם */
+    #reseller-logo-placeholder { display: none !important; }
+    .header-section.center { flex-direction: row !important; align-items: center !important; gap: 6px !important; min-width: 0; }
+    .header-rows-wrapper {
+        flex: 1; min-width: 0; flex-direction: row; flex-wrap: nowrap; gap: 4px;
+        overflow-x: auto; scrollbar-width: none;
+        -webkit-mask-image: linear-gradient(to left, #000 88%, transparent); mask-image: linear-gradient(to left, #000 88%, transparent);
+    }
+    .header-rows-wrapper::-webkit-scrollbar { display: none; }
+    .header-row { flex-wrap: nowrap !important; width: auto; flex-shrink: 0; margin: 0 !important; }
+    .hdr-more {
+        display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+        width: 30px; height: 30px; border-radius: 8px; border: 1px solid #cbd5e1; background: #fff; color: #334155; cursor: pointer;
+    }
+    .hdr-more i { transition: transform .2s; }
+    body.hdr-open .header-rows-wrapper { flex-wrap: wrap; overflow: visible; -webkit-mask-image: none; mask-image: none; }
+    body.hdr-open .header-row { flex-wrap: wrap !important; flex-shrink: 1; }
+    body.hdr-open .hdr-more i { transform: rotate(180deg); }
+}
+
+/* צפיפות תוכן במסכים נמוכים */
+@media (max-height: 760px) {
+    .tz-view { padding-top: 12px !important; }
+    .tz-head { margin-bottom: 10px !important; }
+}
