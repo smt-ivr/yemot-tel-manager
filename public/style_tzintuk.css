@@ -133,3 +133,4 @@
 .tz-rand > div { display: flex; flex-direction: column; gap: 2px; }
 .tz-rand-code { font-size: 1.8rem; letter-spacing: 6px; font-family: ui-monospace, monospace; color: #5b21b6; }
 .tz-rand small { color: #6d28d9; font-size: 0.74rem; }
+.tz-req { color: #b45309; font-weight: 600; font-size: .85em; }
