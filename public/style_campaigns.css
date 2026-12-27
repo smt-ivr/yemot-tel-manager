@@ -132,3 +132,4 @@ td.nm-row-act > * { margin-right: 4px; }
 .card-header-tabs { overflow-x: auto; scrollbar-width: none; }
 .card-header-tabs::-webkit-scrollbar { display: none; }
 .card-header-tabs .tab-item { white-space: nowrap; flex-shrink: 0; }
+.cp-phonly .cp-listonly { display: none !important; }

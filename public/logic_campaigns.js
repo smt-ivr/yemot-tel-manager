@@ -63,7 +63,9 @@
             <div class="tz-head">
                 <div class="tz-title"><i class="fas fa-bullhorn cp-icon"></i><div><h3>קמפיינים</h3><small>תבניות, רשימות תפוצה, הפעלה, תזמון ומעקב בזמן אמת</small></div></div>
                 <div class="tz-head-actions">
-                    <button class="am-btn primary" data-c="run"><i class="fas fa-play"></i><span>הפעלת קמפיין</span></button>
+                    <button class="am-btn primary" data-c="tzph" title="צינתוק למספרים שמקלידים, בלי רשימת תפוצה - 0.1 יחידה למספר"><i class="fas fa-bell"></i><span>צינתוק למספרים</span></button>
+                    <button class="am-btn primary" data-c="runph" title="קמפיין למספרים שמקלידים, בלי רשימת תפוצה"><i class="fas fa-phone"></i><span>קמפיין למספרים</span></button>
+                    <button class="am-btn" data-c="run"><i class="fas fa-play"></i><span>הפעלת קמפיין</span></button>
                     <button class="am-btn" data-c="new"><i class="fas fa-plus"></i><span>תבנית חדשה</span></button>
                     <button class="am-btn" data-c="reload" title="רענון"><i class="fas fa-rotate"></i></button>
                 </div>
@@ -78,6 +80,8 @@
         v.querySelector('[data-c=reload]').onclick = () => { Y().resetCache(); st.templates = null; show(); };
         v.querySelector('[data-c=new]').onclick = createTemplate;
         v.querySelector('[data-c=run]').onclick = () => runDialog(null, 'run');
+        v.querySelector('[data-c=tzph]').onclick = () => tzintukDialog(null, true);
+        v.querySelector('[data-c=runph]').onclick = () => runDialog(null, 'run', true);
     }
 
     async function show() {
@@ -537,20 +541,21 @@
     function toYemotTime(v) { return v ? v.replace('T', ' ') + (v.length === 16 ? ':00' : '') : ''; }
 
     // ---------- קמפיין צינתוק (RunTzintuk) - 0.1 יחידה לכל מספר ----------
-    async function tzintukDialog(t) {
+    async function tzintukDialog(t, phonesOnly) {
         if (!t) t = st.templates.find(x => x.customerDefault) || st.templates[0];
-        if (!t) return Y().toast('אין תבניות קמפיין במערכת', 'error');
+        if (!t && !phonesOnly) return Y().toast('אין תבניות קמפיין במערכת', 'error');
+        if (!t) t = { templateId: 0, entriesCount: 0, blockedEntriesCount: 0 };
         const cidOpts = await Y().callerOptions();
         const m = Y().modal({
-            title: 'קמפיין צינתוק', icon: 'fa-bell', cls: 'tz-send',
-            body: `<label class="tz-lbl">רשימת תפוצה של קמפיין<select class="fm-input" data-tpl>${st.templates.map(x => `<option value="${x.templateId}" ${x === t ? 'selected' : ''}>${esc(tplName(x))} (${x.entriesCount - x.blockedEntriesCount} פעילים)</option>`).join('')}</select></label>
-                <div class="tz-target">
+            title: phonesOnly ? 'צינתוק למספרים' : 'קמפיין צינתוק', icon: 'fa-bell', cls: 'tz-send' + (phonesOnly ? ' cp-phonly' : ''),
+            body: `<label class="tz-lbl cp-listonly">רשימת תפוצה של קמפיין<select class="fm-input" data-tpl>${st.templates.map(x => `<option value="${x.templateId}" ${x === t ? 'selected' : ''}>${esc(tplName(x))} (${x.entriesCount - x.blockedEntriesCount} פעילים)</option>`).join('')}</select></label>
+                <div class="tz-target cp-listonly">
                     <label class="tz-radio"><input type="radio" name="ttrg" value="active" checked><span><b>פעילים בלבד</b><small data-s-active></small></span></label>
                     <label class="tz-radio"><input type="radio" name="ttrg" value="all"><span><b>כולם, כולל החסומים</b><small data-s-all></small></span></label>
                     <label class="tz-radio"><input type="radio" name="ttrg" value="blocked"><span><b>חסומים בלבד</b><small data-s-blocked></small></span></label>
                     <label class="tz-radio"><input type="radio" name="ttrg" value="phones"><span><b>למספרים שאקליד</b><small>לא משנה את רשימת התפוצה</small></span></label>
                 </div>
-                <div data-phones hidden><label class="tz-lbl">מספרים<small>מספר בכל שורה, או מופרדים ברווח / פסיק</small><textarea class="fm-textarea" rows="4" dir="ltr" data-ph></textarea></label></div>
+                <div data-phones hidden><label class="tz-lbl">מספרי טלפון<small>מספר בכל שורה, או מופרדים ברווח / פסיק. אפשר להדביק רשימה</small><textarea class="fm-textarea" rows="5" dir="ltr" data-ph placeholder="0501234567&#10;0521234567"></textarea></label></div>
                 <label class="tz-lbl">זיהוי יוצא<select class="fm-input" data-cid>${cidOpts.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join('')}<option value="RAND">זיהוי אקראי (רק למספר אחד)</option></select></label>
                 <details class="tz-adv"><summary>אפשרויות מתקדמות</summary>
                     <label class="tz-lbl">משך הצינתוק בשניות (1-16, לא חובה)<input class="fm-input" dir="ltr" inputmode="decimal" data-timeout placeholder="ברירת מחדל"></label>
@@ -562,7 +567,8 @@
             footer: `<button class="fm-btn-secondary" data-x>סגירה</button><button class="fm-btn-primary" data-go><i class="fas fa-bell"></i> שלח צינתוק</button>`,
         });
         const cache = {};
-        const cur = () => tplById(m.$('[data-tpl]').value);
+        if (phonesOnly) { m.$('input[name=ttrg][value=phones]').checked = true; setTimeout(() => m.$('[data-ph]').focus(), 50); }
+        const cur = () => tplById(m.$('[data-tpl]').value) || t;
         const trg = () => m.el.querySelector('input[name=ttrg]:checked').value;
         const typed = () => [...new Set(m.$('[data-ph]').value.split(/[\s,;:]+/).map(x => x.replace(/[^\d+]/g, '')).filter(x => x.length >= 9))];
         const entriesOf = async x => cache[x.templateId] || (cache[x.templateId] = (await Y().call('GetTemplateEntries', { templateId: x.templateId })).entries || []);
@@ -631,17 +637,17 @@
         });
     }
 
-    async function runDialog(t, mode) {
+    async function runDialog(t, mode, phonesOnly) {
         if (!t) t = st.templates.find(x => x.customerDefault) || st.templates[0];
         if (!t) return Y().toast('אין תבניות קמפיין במערכת', 'error');
         const sched = mode === 'schedule';
         const cidOpts = await Y().callerOptions('הזיהוי שמוגדר בתבנית');
         const now = new Date(Date.now() + 3600e3 - new Date().getTimezoneOffset() * 60e3).toISOString().slice(0, 16);
         const m = Y().modal({
-            title: sched ? 'תזמון קמפיין' : 'הפעלת קמפיין', icon: sched ? 'fa-clock' : 'fa-play', cls: 'tz-send',
-            body: `<label class="tz-lbl">תבנית<select class="fm-input" data-tpl>${st.templates.map(x => `<option value="${x.templateId}" ${x === t ? 'selected' : ''}>${esc(tplName(x))} (${x.entriesCount - x.blockedEntriesCount} פעילים)</option>`).join('')}</select></label>
+            title: sched ? 'תזמון קמפיין' : phonesOnly ? 'קמפיין למספרים' : 'הפעלת קמפיין', icon: sched ? 'fa-clock' : phonesOnly ? 'fa-phone' : 'fa-play', cls: 'tz-send' + (phonesOnly ? ' cp-phonly' : ''),
+            body: `<label class="tz-lbl">${phonesOnly ? 'איזו הודעה להשמיע (ההגדרות וההודעה נלקחות מהתבנית; רשימת התפוצה שלה לא בשימוש)' : 'תבנית'}<select class="fm-input" data-tpl>${st.templates.map(x => `<option value="${x.templateId}" ${x === t ? 'selected' : ''}>${esc(tplName(x))} (${x.entriesCount - x.blockedEntriesCount} פעילים)</option>`).join('')}</select></label>
                 ${sched ? `<label class="tz-lbl">מועד ההפעלה<input type="datetime-local" class="fm-input" data-time value="${now}"><small>הקמפיין יחייג לרשימת התפוצה של התבנית במועד שנבחר</small></label>` : `
-                <div class="tz-target">
+                <div class="tz-target cp-listonly">
                     <label class="tz-radio"><input type="radio" name="trg" value="tpl" checked><span><b>לרשימת התפוצה של התבנית</b><small data-tplsum></small></span></label>
                     <label class="tz-radio"><input type="radio" name="trg" value="phones"><span><b>למספרים שאקליד</b><small>לא משנה את רשימת התפוצה</small></span></label>
                 </div>
@@ -655,6 +661,7 @@
                 <div class="tz-result" hidden></div>`,
             footer: `<button class="fm-btn-secondary" data-x>ביטול</button><button class="fm-btn-primary" data-go><i class="fas ${sched ? 'fa-clock' : 'fa-play'}"></i> ${sched ? 'תזמון' : 'הפעלה'}</button>`,
         });
+        if (phonesOnly) { m.$('input[name=trg][value=phones]').checked = true; m.$('[data-phones]').hidden = false; setTimeout(() => m.$('[data-ph]').focus(), 50); }
         const cur = () => tplById(m.$('[data-tpl]').value);
         const trg = () => sched ? 'tpl' : m.el.querySelector('input[name=trg]:checked').value;
         const est = () => {
