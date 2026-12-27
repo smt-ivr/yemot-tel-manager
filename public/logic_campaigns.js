@@ -115,7 +115,7 @@
         bindShell();
         view().querySelectorAll('[data-t]').forEach(b => b.onclick = () => {
             const t = tplById(b.closest('[data-tid]').dataset.tid);
-            ({ run: () => runDialog(t, 'run'), sched: () => runDialog(t, 'schedule'), entries: () => showEntries(t), settings: () => settingsDialog(t), msg: () => messagesDialog(t), del: () => deleteTemplate(t), dup: () => duplicateTemplate(t) })[b.dataset.t]();
+            ({ tz: () => tzintukDialog(t), run: () => runDialog(t, 'run'), sched: () => runDialog(t, 'schedule'), entries: () => showEntries(t), settings: () => settingsDialog(t), msg: () => messagesDialog(t), del: () => deleteTemplate(t), dup: () => duplicateTemplate(t) })[b.dataset.t]();
         });
     }
 
@@ -149,6 +149,7 @@
             ${!ready ? `<div class="cp-warn"><i class="fas fa-triangle-exclamation"></i> ${!t.messageExists ? 'יש להעלות הודעת קמפיין לפני הפעלה' : 'רשימת התפוצה ריקה'}</div>` : ''}
             <div class="tz-card-actions">
                 <button class="am-btn primary" data-t="run"><i class="fas fa-play"></i><span>הפעלה</span></button>
+                <button class="am-btn" data-t="tz" title="צינתוק לרשימת התפוצה - 0.1 יחידה למספר"><i class="fas fa-bell"></i><span>צינתוק</span></button>
                 <button class="am-btn" data-t="sched"><i class="fas fa-clock"></i><span>תזמון</span></button>
                 <button class="am-btn" data-t="entries"><i class="fas fa-address-book"></i><span>רשימת תפוצה</span></button>
             </div>
@@ -360,6 +361,7 @@
                     <button class="am-btn" data-e="import"><i class="fas fa-file-import"></i><span>ייבוא רשימה</span></button>
                     <button class="am-btn" data-e="csv"><i class="fas fa-file-csv"></i><span>ייצוא</span></button>
                     <button class="am-btn" data-e="run"><i class="fas fa-play"></i><span>הפעלה</span></button>
+                    <button class="am-btn" data-e="tz"><i class="fas fa-bell"></i><span>צינתוק</span></button>
                     <button class="am-btn danger" data-e="clear" ${E.length ? '' : 'disabled'}><i class="fas fa-eraser"></i><span>ריקון</span></button>
                 </div>
             </div>
@@ -406,6 +408,7 @@
         v.querySelector('[data-e=add]').onclick = () => entryDialog(null);
         v.querySelector('[data-e=import]').onclick = importDialog;
         v.querySelector('[data-e=run]').onclick = () => runDialog(t, 'run');
+        v.querySelector('[data-e=tz]').onclick = () => tzintukDialog(t);
         v.querySelector('[data-e=csv]').onclick = () => Y().download(`campaign-${t.templateId}.csv`, [['טלפון', 'שם', 'מידע נוסף', 'מצב'], ...filteredEntries().map(e => [e.phone, e.name || '', e.moreinfo || '', e.blocked ? 'חסום' : 'פעיל'])]);
         v.querySelector('[data-e=clear]').onclick = async () => {
             const r = await Y().dialog({ title: 'ריקון רשימת התפוצה', icon: 'fa-eraser', danger: true, okText: 'מחק את כל המספרים', message: `כל ${st.entries.length} המספרים יימחקו מהרשימה. להמשך הקלידו "מחק":`, fields: [{ id: 'c', label: 'אישור', placeholder: 'מחק' }] });
@@ -532,6 +535,101 @@
         return { phones, value: rich ? JSON.stringify(out) : phones.join(':') };
     }
     function toYemotTime(v) { return v ? v.replace('T', ' ') + (v.length === 16 ? ':00' : '') : ''; }
+
+    // ---------- קמפיין צינתוק (RunTzintuk) - 0.1 יחידה לכל מספר ----------
+    async function tzintukDialog(t) {
+        if (!t) t = st.templates.find(x => x.customerDefault) || st.templates[0];
+        if (!t) return Y().toast('אין תבניות קמפיין במערכת', 'error');
+        const cidOpts = await Y().callerOptions();
+        const m = Y().modal({
+            title: 'קמפיין צינתוק', icon: 'fa-bell', cls: 'tz-send',
+            body: `<label class="tz-lbl">רשימת תפוצה של קמפיין<select class="fm-input" data-tpl>${st.templates.map(x => `<option value="${x.templateId}" ${x === t ? 'selected' : ''}>${esc(tplName(x))} (${x.entriesCount - x.blockedEntriesCount} פעילים)</option>`).join('')}</select></label>
+                <div class="tz-target">
+                    <label class="tz-radio"><input type="radio" name="ttrg" value="active" checked><span><b>פעילים בלבד</b><small data-s-active></small></span></label>
+                    <label class="tz-radio"><input type="radio" name="ttrg" value="all"><span><b>כולם, כולל החסומים</b><small data-s-all></small></span></label>
+                    <label class="tz-radio"><input type="radio" name="ttrg" value="blocked"><span><b>חסומים בלבד</b><small data-s-blocked></small></span></label>
+                    <label class="tz-radio"><input type="radio" name="ttrg" value="phones"><span><b>למספרים שאקליד</b><small>לא משנה את רשימת התפוצה</small></span></label>
+                </div>
+                <div data-phones hidden><label class="tz-lbl">מספרים<small>מספר בכל שורה, או מופרדים ברווח / פסיק</small><textarea class="fm-textarea" rows="4" dir="ltr" data-ph></textarea></label></div>
+                <label class="tz-lbl">זיהוי יוצא<select class="fm-input" data-cid>${cidOpts.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join('')}<option value="RAND">זיהוי אקראי (רק למספר אחד)</option></select></label>
+                <details class="tz-adv"><summary>אפשרויות מתקדמות</summary>
+                    <label class="tz-lbl">משך הצינתוק בשניות (1-16, לא חובה)<input class="fm-input" dir="ltr" inputmode="decimal" data-timeout placeholder="ברירת מחדל"></label>
+                    <label class="tz-check"><input type="checkbox" data-answer> מי שעונה לצינתוק שומע מידע ויכול להקיש 1 למעבר למערכת</label>
+                    <label class="tz-lbl" data-goto-wrap hidden>שלוחה למעבר בהקשת 1 (לא חובה)<input class="fm-input" dir="ltr" data-goto placeholder="/1"></label>
+                </details>
+                <div class="cp-est" data-est></div>
+                <div class="tz-result" hidden></div>`,
+            footer: `<button class="fm-btn-secondary" data-x>סגירה</button><button class="fm-btn-primary" data-go><i class="fas fa-bell"></i> שלח צינתוק</button>`,
+        });
+        const cache = {};
+        const cur = () => tplById(m.$('[data-tpl]').value);
+        const trg = () => m.el.querySelector('input[name=ttrg]:checked').value;
+        const typed = () => [...new Set(m.$('[data-ph]').value.split(/[\s,;:]+/).map(x => x.replace(/[^\d+]/g, '')).filter(x => x.length >= 9))];
+        const entriesOf = async x => cache[x.templateId] || (cache[x.templateId] = (await Y().call('GetTemplateEntries', { templateId: x.templateId })).entries || []);
+        const count = x => ({ active: x.entriesCount - x.blockedEntriesCount, all: +x.entriesCount || 0, blocked: +x.blockedEntriesCount || 0 });
+        const est = () => {
+            const x = cur(), c = count(x), k = trg();
+            m.$('[data-s-active]').textContent = `${c.active} מספרים`;
+            m.$('[data-s-all]').textContent = `${c.all} מספרים`;
+            m.$('[data-s-blocked]').textContent = `${c.blocked} מספרים`;
+            m.$('[data-phones]').hidden = k !== 'phones';
+            const n = k === 'phones' ? typed().length : c[k];
+            m.$('[data-est]').innerHTML = `<div><i class="fas fa-bell"></i> <b>${n}</b> צינתוקים</div><div><i class="fas fa-coins"></i> עלות משוערת <b>${(n * 0.1).toFixed(1)}</b> יחידות</div>${!n ? '<div class="cp-miss"><i class="fas fa-triangle-exclamation"></i> אין מספרים לשליחה</div>' : ''}`;
+        };
+        m.$('[data-tpl]').onchange = est;
+        m.$$('input[name=ttrg]').forEach(r => r.onchange = est);
+        m.$('[data-ph]').oninput = est;
+        m.$('[data-answer]').onchange = () => { m.$('[data-goto-wrap]').hidden = !m.$('[data-answer]').checked; };
+        est();
+        const go = m.$('[data-go]');
+        go.onclick = () => Y().busy(go, async () => {
+            const x = cur(), k = trg(), params = {};
+            const cid = m.$('[data-cid]').value;
+            if (cid) params.callerId = cid;
+            const to = m.$('[data-timeout]').value.trim();
+            if (to) {
+                const v = parseFloat(to);
+                if (!(v > 0 && v <= 16)) throw new Error('משך הצינתוק חייב להיות בין 1 ל-16 שניות');
+                params.TzintukTimeOut = v;
+            }
+            if (m.$('[data-answer]').checked) {
+                params.sayInfoOnAnswer = 'true';
+                const g = m.$('[data-goto]').value.trim();
+                if (g) params.onAnswerTransferToFolder = g;
+            }
+            let n, desc;
+            if (k === 'active') {
+                n = count(x).active;
+                params.phones = 'tpl:' + x.templateId;
+                desc = `לרשימת התפוצה של "${tplName(x)}" (${n} פעילים)`;
+            } else if (k === 'phones') {
+                const ph = typed();
+                n = ph.length; params.phones = ph.join(':');
+                desc = n === 1 ? `למספר ${ph[0]}` : `ל-${n} מספרים`;
+            } else {
+                const ph = (await entriesOf(x)).filter(e => k === 'all' || e.blocked).map(e => e.phone);
+                n = ph.length; params.phones = ph.join(':');
+                desc = `ל-${n} מספרים ${k === 'blocked' ? 'החסומים' : '(כולל החסומים)'} ברשימה של "${tplName(x)}"`;
+            }
+            if (!n) throw new Error('אין מספרים לשליחה');
+            if (cid === 'RAND' && n > 1) throw new Error('זיהוי אקראי אפשרי רק בשליחה למספר אחד');
+            if (!await Y().confirm(`לשלוח צינתוק ${desc}? עלות משוערת: ${(n * 0.1).toFixed(1)} יחידות.`, 'שלח צינתוק', false, 'אישור שליחה')) return;
+            const res = m.$('.tz-result');
+            try {
+                const r = await Y().call('RunTzintuk', params);
+                const errs = r.errors && typeof r.errors === 'object' ? Object.entries(r.errors) : [];
+                res.hidden = false; res.className = 'tz-result ok';
+                res.innerHTML = `<div class="tz-result-head"><i class="fas fa-circle-check"></i> הצינתוק נשלח!</div>
+                    ${r.verifyCode ? `<div class="tz-rand"><i class="fas fa-shuffle"></i><div><span>הזיהוי האקראי מסתיים ב-</span><b class="tz-rand-code" dir="ltr">${esc(r.verifyCode)}</b></div></div>` : ''}
+                    <div class="tz-result-grid"><div><b>${Y().fmtNum(+r.callsCount || 0)}</b><span>שיחות</span></div><div><b>${esc(r.biling != null ? r.biling : 0)}</b><span>יחידות</span></div></div>
+                    ${errs.length ? `<details><summary>${errs.length} מספרים לא נשלחו</summary><div class="tz-errs">${errs.map(([p, why]) => `<span dir="ltr">${esc(p)}</span><span>${esc(({ blocked: 'חסום', double: 'כפול', notValid: 'לא תקין' })[why] || why)}</span>`).join('')}</div></details>` : ''}`;
+                go.innerHTML = '<i class="fas fa-bell"></i> שלח שוב';
+            } catch (e) {
+                res.hidden = false; res.className = 'tz-result error';
+                res.innerHTML = `<i class="fas fa-triangle-exclamation"></i> השליחה נכשלה: ${esc(e.message)}`;
+            }
+        });
+    }
 
     async function runDialog(t, mode) {
         if (!t) t = st.templates.find(x => x.customerDefault) || st.templates[0];
