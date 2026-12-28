@@ -134,8 +134,17 @@
             labelTables();
             const d = document.getElementById('dashboard-screen');
             if (document.body) document.body.classList.toggle('in-dash', !!d && d.style.display !== 'none' && d.offsetParent !== null);
+            hdrClip();
         });
     }).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['style'] });
+
+    // פס פרטי המערכת בכותרת: החץ "הצג הכל" מופיע רק כשהפרטים לא נכנסים בשורה
+    function hdrClip() {
+        const w = document.querySelector('.header-rows-wrapper');
+        if (!w || !document.body || document.body.classList.contains('hdr-open')) return;
+        document.body.classList.toggle('hdr-clip', w.scrollWidth > w.clientWidth + 2);
+    }
+    window.addEventListener('resize', () => requestAnimationFrame(hdrClip));
 
     window.ytm = {
         API, TOKEN, esc, call, localNum, callerIds, callerOptions, download, modal, loader, fmtNum, toast, busy,

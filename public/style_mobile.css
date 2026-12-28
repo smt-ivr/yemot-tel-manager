@@ -199,29 +199,65 @@ body.in-dash #app-version-badge { display: none; }
 /* ===== כותרת קומפקטית ואזור עבודה במלוא המסך ===== */
 .hdr-more { display: none; }
 
-/* מסך בינוני (מחשב נייד / טאבלט): שורה עליונה - לוגו ופעולות, ומתחתיה פס פרטים אחד */
-@media (max-width: 1500px) and (min-width: 761px) {
-    .main-header {
-        grid-template-columns: auto 1fr; grid-template-areas: "brand side" "info info";
-        row-gap: 4px; padding: 6px 14px 7px; min-height: 0;
+/* ---------- מחשב: הכל בתוך המסך, בלי גלילה של הדף ---------- */
+@media (min-width: 761px) {
+    .dashboard-wrapper { height: 100vh; height: 100dvh; overflow: hidden; }
+    .main-layout.full-screen-layout { flex: 1 1 auto; min-height: 0; height: auto; margin: 10px 14px 12px; }
+    #reseller-logo-placeholder { display: none; }
+    .main-header { min-height: 0; padding: 6px 14px; }
+    .header-logo-img { height: 38px; margin: 0; }
+    /* פרטי המערכת בפס אחד; אם לא נכנסים - נגללים לצד, והחץ פותח את כולם */
+    .header-section.center { padding: 0; gap: 6px; min-width: 0; align-items: center; }
+    .header-rows-wrapper {
+        flex: 1; min-width: 0; flex-direction: row; flex-wrap: nowrap; align-items: center; justify-content: flex-start; gap: 6px;
+        overflow-x: auto; scrollbar-width: none;
     }
+    .header-rows-wrapper::-webkit-scrollbar { display: none; }
+    .header-row { width: auto; flex-shrink: 0; flex-wrap: nowrap; gap: 6px; margin: 0 !important; }
+    .detail-chip, .live-listeners-chip { flex-shrink: 0; }
+    .hdr-more {
+        display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+        width: 26px; height: 26px; border-radius: 6px; border: 1px solid #cbd5e1; background: #fff; color: #334155; cursor: pointer;
+    }
+    .hdr-more i { transition: transform .2s; font-size: 0.75rem; }
+    .hdr-clip .header-rows-wrapper { -webkit-mask-image: linear-gradient(to left, #000 92%, transparent); mask-image: linear-gradient(to left, #000 92%, transparent); }
+    body.hdr-open .header-rows-wrapper { flex-wrap: wrap; overflow: visible; justify-content: center; -webkit-mask-image: none; mask-image: none; }
+    body.hdr-open .header-row { flex-wrap: wrap; flex-shrink: 1; justify-content: center; }
+    body.hdr-open .hdr-more i { transform: rotate(180deg); }
+    body:not(.hdr-clip):not(.hdr-open) .hdr-more { display: none; }
+}
+/* רחב: שורה אחת - לוגו | פרטים | פעולות */
+@media (min-width: 1150px) {
+    .main-header { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: none; }
+    .header-section.right, .header-section.left, .header-section.center { grid-area: auto; }
+    .header-section.center { border-top: none; padding-top: 0; }
+}
+/* בינוני: שורה עליונה - לוגו ופעולות, מתחתיה פס הפרטים */
+@media (min-width: 761px) and (max-width: 1149px) {
+    .main-header { grid-template-columns: auto 1fr; grid-template-areas: "brand side" "info info"; row-gap: 5px; }
     .header-section.right { grid-area: brand; border-left: none; padding-left: 0; }
     .header-section.left { grid-area: side; border-right: none; padding-right: 0; }
-    .header-section.center { grid-area: info; padding: 0; gap: 0; border-top: 1px solid #cdd5df; padding-top: 6px; }
-    #reseller-logo-placeholder { display: none; }
-    .header-rows-wrapper { flex-direction: row; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px; width: 100%; }
-    .header-row { width: auto; gap: 6px; margin: 0 !important; }
-    .header-logo-img { height: 40px; }
-    .main-layout.full-screen-layout { margin: 12px 14px; }
+    .header-section.center { grid-area: info; border-top: 1px solid #cdd5df; padding-top: 5px; }
+    .token-wrapper { width: 170px; }
 }
-@media (max-width: 1100px) and (min-width: 761px) { .token-wrapper { width: 170px; } }
+/* צ'יפים קצרים: אייקון וערך בלבד (השם המלא מופיע בריחוף) */
+@media (min-width: 761px) and (max-width: 1800px) {
+    .detail-chip .detail-label { display: none; }
+    .detail-chip { padding: 1px 8px; gap: 5px; }
+}
+@media (min-width: 1150px) and (max-width: 1500px) {
+    .token-wrapper { width: 150px; }
+    .sub-title { font-size: 0.6rem; }
+}
+/* מסך נמוך: לשוניות וסרגלים צפופים יותר */
+@media (min-width: 761px) and (max-height: 720px) {
+    .main-header { padding-top: 4px; padding-bottom: 4px; }
+    .main-layout.full-screen-layout { margin: 6px 10px 8px; }
+    .card-header-tabs .tab-item { padding-top: 9px; padding-bottom: 9px; font-size: 0.92rem; }
+    .fm-toolbar { padding-top: 5px; padding-bottom: 5px; }
+}
 
-/* מסך נמוך או טלפון: הדף נגלל, הכותרת עולה למעלה ואזור העבודה ממלא את כל המסך */
-@media (max-height: 900px) and (min-width: 761px) {
-    .dashboard-wrapper { height: auto !important; min-height: 100vh; }
-    .main-layout.full-screen-layout { flex: none; height: calc(100vh - 24px); height: calc(100dvh - 24px); }
-    .tab-item { padding-top: 11px; padding-bottom: 11px; }
-}
+/* טלפון: הדף נגלל, הכותרת עולה ואזור העבודה ממלא את כל המסך */
 @media (max-width: 760px) {
     .dashboard-wrapper { height: auto !important; min-height: 100vh; }
     .main-layout.full-screen-layout { flex: none; height: calc(100vh - 16px); height: calc(100dvh - 16px); }
@@ -270,3 +306,19 @@ body.in-dash #app-version-badge { display: none; }
 
 /* אלמנט עם hidden תמיד מוסתר, גם כשיש לו display בעיצוב */
 [hidden] { display: none !important; }
+
+/* סדר הפרטים בפס לפי חשיבות: מערכת, לקוח, יחידות, מאזינים, סוג מערכת, ואחר כך השאר */
+@media (min-width: 761px) {
+    body:not(.hdr-open) .header-row { display: contents; }
+    .header-rows-wrapper > .header-row > * { order: 10; }
+    .header-rows-wrapper .detail-chip[title="מערכת"] { order: 1; }
+    .header-rows-wrapper .detail-chip[title="לקוח"] { order: 2; }
+    .header-rows-wrapper .detail-chip[title="יחידות"] { order: 3; }
+    .header-rows-wrapper .live-listeners-chip { order: 4; }
+    .header-rows-wrapper .detail-chip[title="סוג מערכת"] { order: 5; }
+    .header-rows-wrapper .detail-chip[title="מייל"] { order: 6; }
+}
+@media (min-width: 761px) and (max-width: 2000px) {
+    .detail-chip .detail-label { display: none; }
+    .detail-chip { padding: 1px 8px; gap: 5px; }
+}
