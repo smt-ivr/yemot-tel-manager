@@ -395,7 +395,7 @@
                         <div class="tz-sum warn" data-psum></div>
                     </div>
                     <div class="tz-caller">
-                        <label class="tz-lbl">זיהוי יוצא</label>
+                        <label class="tz-lbl">זיהוי יוצא <b class="tz-req">— חובה לבחור. מי שיחזיר צלצול יגיע למספר הזה</b></label>
                         <div class="tz-caller-opts" data-callers><span class="tz-muted"><i class="fas fa-circle-notch fa-spin"></i> טוען זיהויים מאושרים...</span></div>
                         <input class="fm-input" dir="ltr" data-caller-other placeholder="מספר זיהוי מאושר" hidden>
                         <small class="tz-hint" data-rand-hint hidden><i class="fas fa-shuffle"></i> זיהוי אקראי: הצינתוק יוצא ממספר אקראי, ואחרי השליחה יוצגו 4 הספרות האחרונות שלו. אפשר לשלוח כך למספר אחד בלבד.</small>
@@ -428,7 +428,7 @@
             const box = $('[data-callers]');
             if (!box) return;
             box.innerHTML = [
-                `<label class="tz-cid"><input type="radio" name="cid" value="" checked><span ${ids.main ? 'dir="ltr"' : ''}>${ids.main ? esc(ids.main) : 'ברירת מחדל'}</span><small>המספר הראשי</small></label>`,
+                `<label class="tz-cid"><input type="radio" name="cid" value="${ids.main ? esc(ids.main) : '__main'}"><span ${ids.main ? 'dir="ltr"' : ''}>${ids.main ? esc(ids.main) : 'המספר הראשי'}</span><small>המספר הראשי</small></label>`,
                 ...ids.map(x => `<label class="tz-cid"><input type="radio" name="cid" value="${esc(x.n)}"><span dir="ltr">${esc(x.n)}</span><small>${esc(x.label)}</small></label>`),
                 `<label class="tz-cid rand"><input type="radio" name="cid" value="RAND"><span><i class="fas fa-shuffle"></i> אקראי</span><small>למספר אחד</small></label>`,
                 `<label class="tz-cid"><input type="radio" name="cid" value="__other"><span>אחר...</span></label>`,
@@ -492,8 +492,9 @@
             const caller = callerVal();
             const isRand = caller.toUpperCase() === 'RAND';
             const to = $('[data-timeout]').value.trim();
+            if (!ov.querySelector('input[name=cid]:checked')) return toast('יש לבחור מאיזה זיהוי לשלוח — מי שיחזיר צלצול יגיע למספר הזה', 'error');
             if (ov.querySelector('input[name=cid][value=__other]:checked') && !caller) return toast('יש להזין מספר זיהוי', 'error');
-            if (caller) params.callerId = isRand ? 'RAND' : caller;
+            if (caller && caller !== '__main') params.callerId = isRand ? 'RAND' : caller;
             if (to) {
                 const t = parseFloat(to);
                 if (!(t > 0 && t <= 16)) return toast('משך הצינתוק חייב להיות בין 1 ל-16 שניות', 'error');
@@ -533,7 +534,8 @@
                 desc = (ph.length === 1 ? `למספר ${ph[0]}` : `ל-${ph.length} מספרים`) + ` (כ-${(ph.length * 0.1).toFixed(1)} יחידות)`;
             }
             if (isRand) desc += ' מזיהוי אקראי';
-            else if (caller) desc += ' מהזיהוי ' + caller;
+            else if (caller && caller !== '__main') desc += ' מהזיהוי ' + caller;
+            else desc += ' מהמספר הראשי';
             if (!(await confirmDlg(`לשלוח צינתוק ${desc}?`, 'שלח', false, 'אישור שליחה'))) return;
             const btn = $('[data-go]');
             btn.disabled = true;
