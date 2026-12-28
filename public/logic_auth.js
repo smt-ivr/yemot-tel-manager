@@ -353,7 +353,8 @@ function handleMfaRequired(token, rememberMe) {
 
 function triggerManualReAuth() {
     if (!currentUserToken) return;
-    handleMfaRequired(currentUserToken, true);
+    // אימות קשיח: החלון נשאר פתוח עד שימות מחזיר isPassInThisSession
+    handleMfaRequired(currentUserToken, true, true);
 }
 
 function startPolling(token, rememberMe) {

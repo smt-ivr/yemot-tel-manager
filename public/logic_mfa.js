@@ -32,7 +32,10 @@
         return ['fa-key', 'אחר'];
     }
 
-    let state = null; // { token, onDone, onCancel, label, poll, method }
+    let state = null; // { token, onDone, onCancel, label, poll, method, hard }
+
+    // באימות קשיח לא מספיק isPass (שעובר גם באימות רגיל / זכור אותי) - צריך isPassInThisSession
+    const passed = r => r && r.responseStatus === 'OK' && (state && state.hard ? r.isPassInThisSession === true : r.isPass === true);
 
     function modal() { return document.getElementById('mfa-modal'); }
     function body() { return modal().querySelector('.modal-body'); }
@@ -93,7 +96,7 @@
         shell('<div class="ym-mfa-loading"><i class="fas fa-circle-notch fa-spin"></i> טוען את שיטות האימות...</div>');
         const r = await mfa(state.token, { action: 'getMFAMethods' });
         if (!state) return;
-        if (r.responseStatus === 'OK' && r.isPass === true) return done(state.token, r);
+        if (passed(r)) return done(state.token, r);
         const list = (r.mfaMethods || []).filter(m => m.STATUS === 'ACTIVE' && m.TYPE !== 'PASSKEY' && (m.SEND_TYPE || []).some(t => SEND_LABEL[t]));
         if (r.responseStatus !== 'OK' || !list.length) {
             shell(`<p class="ym-mfa-intro">${r.responseStatus !== 'OK' ? 'לא ניתן לטעון את שיטות האימות' + (r.message ? ' (' + esc(r.message) + ')' : '') : 'לא נמצאו שיטות אימות שאפשר להשתמש בהן כאן'}.</p>
@@ -101,7 +104,7 @@
                 <div class="mfa-link-container"><a class="mfa-btn" href="${esc(yemotLink(state.token))}" target="_blank" rel="noopener">אימות באתר ימות</a></div>`);
             return;
         }
-        shell(`<p class="ym-mfa-intro">המערכת מוגנת באימות דו-שלבי. בחר לאן לשלוח קוד אימות:</p>
+        shell(`<p class="ym-mfa-intro">${state.hard ? 'הטוקן מאומת באימות רגיל בלבד. לאימות קשיח בחר לאן לשלוח קוד אימות:' : 'המערכת מוגנת באימות דו-שלבי. בחר לאן לשלוח קוד אימות:'}</p>
             <div class="ym-mfa-methods">
             ${list.map((m, i) => {
                 const [icon, label] = typeLabel(m.TYPE);
@@ -180,33 +183,35 @@
     }
 
     // פתיחת חלון האימות. onDone(token, check) נקרא אחרי אימות מוצלח (כאן או באתר ימות)
-    function open(token, onDone, onCancel, label) {
+    function open(token, onDone, onCancel, label, hard) {
         if (state && state.poll) clearInterval(state.poll);
-        state = { token, onDone, onCancel, label };
+        state = { token, onDone, onCancel, label, hard: !!hard };
         modal().style.display = 'flex';
         const x = modal().querySelector('.modal-close-btn');
         if (x) x.onclick = () => cancel(false);
         const h = modal().querySelector('.modal-header h3');
-        if (h) h.innerHTML = '<i class="fas fa-shield-alt"></i> אימות דו-שלבי';
+        if (h) h.innerHTML = hard ? '<i class="fas fa-lock"></i> אימות קשיח' : '<i class="fas fa-shield-alt"></i> אימות דו-שלבי';
         loadMethods();
         // אם מאמתים באתר של ימות (או במכשיר אחר) - ממשיכים לבד
         state.poll = setInterval(async () => {
             if (!state || state.token !== token) return;
             const c = await mfa(token, { action: 'isPass' });
             if (!state || state.token !== token) return;
-            if (c.responseStatus === 'OK' && c.isPass === true) done(token, c);
+            if (passed(c)) done(token, c);
         }, 3000);
     }
 
     // מחליף את הפונקציות מ-logic_auth.js
-    window.handleMfaRequired = function (token, rememberMe) {
+    window.handleMfaRequired = function (token, rememberMe, hard) {
         if (typeof setLoading === 'function') { setLoading(false, 'login-btn'); setLoading(false, 'token-login-btn'); }
         if (typeof showStatus === 'function') showStatus('נדרש אימות דו-שלבי', 'info');
         const acc = window.accounts && window.accounts.all().find(a => a.token === token);
         open(token, (t, check) => finalizeLogin(t, check, rememberMe), () => {
+            // אימות קשיח מתוך המערכת: סגירה פשוט משאירה את המצב כמו שהוא
+            if (hard) return;
             // בחשבון: חוזרים לבחירת מערכת במקום להיתקע
             if (window.accounts && window.accounts.isServer && window.accounts.isServer() && window.accounts.pickSystem) window.accounts.pickSystem();
-        }, acc ? (acc.name ? acc.name + ' · ' + acc.id : acc.id) : '');
+        }, acc ? (acc.name ? acc.name + ' · ' + acc.id : acc.id) : '', hard);
     };
     window.closeMfaModal = close;
 
