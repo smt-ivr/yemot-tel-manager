@@ -53,7 +53,7 @@
         function close() { ov.remove(); document.removeEventListener('keydown', onKey); }
         document.addEventListener('keydown', onKey);
         ov.querySelector('.adm-close').onclick = close;
-        ov.addEventListener('click', e => { if (e.target === ov) close(); });
+        // החלון נסגר רק בכפתור X (לא בלחיצה על הרקע)
 
         function msg(text, type) {
             const m = ov.querySelector('.am-msg');

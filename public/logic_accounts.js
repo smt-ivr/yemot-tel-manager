@@ -1114,7 +1114,7 @@
         const close = () => { ov.remove(); document.removeEventListener('keydown', onKey); renderSwitcher(); };
         const onKey = e => { if (e.key === 'Escape' && !ov.querySelector('.am-editing')) close(); };
         document.addEventListener('keydown', onKey);
-        ov.addEventListener('click', e => { if (e.target === ov) close(); });
+        // החלון נסגר רק בכפתור X (לא בלחיצה על הרקע)
 
         function msg(text, type) {
             const m = ov.querySelector('.am-msg');

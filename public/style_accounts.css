@@ -321,3 +321,8 @@ body.ytm-picking { overflow: hidden; }
 .am-tag.muted { background: #f8fafc; color: #94a3b8; }
 .am-perm { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; width: 100%; margin-top: 6px; padding: 6px 8px; background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 8px; font-size: 0.78rem; color: #166534; }
 .am-perm code { flex: 1 1 160px; min-width: 0; word-break: break-all; user-select: all; font-family: ui-monospace, Consolas, monospace; font-size: 0.78rem; color: #0f172a; background: #fff; border-radius: 6px; padding: 3px 6px; }
+
+/* מסכי כניסה: נגללים כשהטופס גבוה מהמסך, וממורכזים כשהוא נכנס */
+.login-wrapper { overflow-y: auto; -webkit-overflow-scrolling: touch; align-items: flex-start !important; padding: 16px; box-sizing: border-box; }
+#login-screen.login-wrapper { height: auto !important; min-height: 100vh; min-height: 100dvh; }
+.login-wrapper > .login-box { margin: auto; flex-shrink: 0; }

@@ -251,3 +251,22 @@ body.in-dash #app-version-badge { display: none; }
     .tz-view { padding-top: 12px !important; }
     .tz-head { margin-bottom: 10px !important; }
 }
+
+/* ===== כל החלונות: לא גבוהים מהמסך, והתוכן שבתוכם נגלל ===== */
+.fm-modal-content, .modal-box, .fixed-size-modal {
+    display: flex; flex-direction: column;
+    max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px);
+}
+.fm-modal-header, .fm-modal-footer, .modal-header, .listeners-header, .ymgr-toolbar { flex-shrink: 0; }
+/* בלי min-height: 0 גוף החלון לא מתכווץ ולכן לא נגלל - זה מה שחתך את החלונות */
+.fm-modal-body, .modal-body, .listeners-body-container {
+    flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+}
+.fm-modal, .modal-overlay, .listeners-modal { padding: 12px; box-sizing: border-box; }
+@media (max-width: 760px) {
+    .fm-modal, .modal-overlay, .listeners-modal { padding: 0; }
+    .fm-modal-content, .modal-box, .fixed-size-modal { max-height: 100vh; max-height: 100dvh; }
+}
+
+/* אלמנט עם hidden תמיד מוסתר, גם כשיש לו display בעיצוב */
+[hidden] { display: none !important; }
