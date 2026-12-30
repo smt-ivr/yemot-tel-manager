@@ -354,9 +354,10 @@
                 <div class="login-header"><h2><i class="fas fa-building"></i> בחירת מערכת</h2><div class="gate-sub">${esc(a.displayName || a.email || '')}</div></div>
                 <div class="login-body sp-body">
                     <div class="sp-msg" hidden></div>
+                    ${server.systems.length > 3 ? `<div class="sys-search"><i class="fas fa-magnifying-glass"></i><input type="search" class="simple-input" placeholder="חיפוש לפי שם או מספר..." autocomplete="off"><span class="sys-count"></span></div>` : ''}
                     <div class="sp-list">
                         ${server.systems.map(s => `
-                            <button type="button" class="sp-item ${cur && cur.id === s.number ? 'current' : ''} ${!cur && s.number === last ? 'last' : ''}" data-n="${esc(s.number)}">
+                            <button type="button" class="sp-item ${cur && cur.id === s.number ? 'current' : ''} ${!cur && s.number === last ? 'last' : ''}" data-n="${esc(s.number)}" data-q="${esc(searchKey(s.name, s.number))}">
                                 <i class="fas ${cur && cur.id === s.number ? 'fa-circle-check' : 'fa-phone-volume'} sp-ic"></i>
                                 <span class="sp-text"><b>${esc(s.name || s.number)}</b><small dir="ltr">${esc(s.number)}</small></span>
                                 ${cur && cur.id === s.number ? '<span class="sp-st cur">פעילה כעת</span>' : status(s)}
@@ -365,6 +366,7 @@
                     </div>
                     <div class="sp-actions">
                         <button type="button" class="am-btn" data-sp="add"><i class="fas fa-plus"></i><span>הוסף מערכת</span></button>
+                        <button type="button" class="am-btn" data-sp="vault"><i class="fas fa-table-list"></i><span>המערכות והסיסמאות</span></button>
                         <button type="button" class="am-btn" data-sp="manage"><i class="fas fa-gear"></i><span>ניהול חשבון</span></button>
                         ${a.role === 'admin' ? '<button type="button" class="am-btn" data-sp="admin"><i class="fas fa-users-gear"></i><span>ניהול משתמשים</span></button>' : ''}
                     </div>
@@ -376,6 +378,7 @@
             </div>`;
         document.body.appendChild(el);
         document.body.classList.add('ytm-picking');
+        bindSearch(el.querySelector('.sys-search'), el.querySelectorAll('.sp-item'), el.querySelector('.sp-list'));
         let busy = false;
         el.querySelectorAll('.sp-item').forEach(b => b.onclick = async () => {
             if (busy) return;
@@ -397,6 +400,7 @@
             if (act === 'back') return closePicker();
             if (act === 'out') return window.accountsLogoutCurrent();
             if (act === 'manage') return openManager();
+            if (act === 'vault') return openVault();
             if (act === 'admin') return openAdmin();
             if (act === 'add') {
                 if (opts.initial) { store.set(sessionStorage, 'ytm_pick_add', '1'); closePicker(); return; }
@@ -560,9 +564,10 @@
                         ? `<i class="fas fa-cloud acc-cloud"></i><span><b>${esc(accName)}</b><small>${server.account.email ? esc(server.account.email) : 'המערכות שמורות בחשבון'}</small></span>`
                         : `<i class="fas fa-laptop acc-cloud local"></i><span><b>המערכות שלי</b><small>שמורות בדפדפן זה בלבד</small></span>`}
                 </div>
+                ${list.length > 4 ? `<div class="sys-search acc-search"><i class="fas fa-magnifying-glass"></i><input type="search" class="simple-input" placeholder="חיפוש מערכת..." autocomplete="off"><span class="sys-count"></span></div>` : ''}
                 <div class="acc-list">
                     ${list.map(a => `
-                        <div class="acc-row ${cur && a.id === cur.id ? 'active' : ''} ${a.token ? '' : 'expired'}" data-id="${esc(a.id)}">
+                        <div class="acc-row ${cur && a.id === cur.id ? 'active' : ''} ${a.token ? '' : 'expired'}" data-id="${esc(a.id)}" data-q="${esc(searchKey(a.name, a.id))}">
                             <button class="acc-pick" type="button" data-id="${esc(a.id)}">
                                 <i class="fas ${cur && a.id === cur.id ? 'fa-circle-check' : (a.token ? 'fa-circle' : 'fa-circle-exclamation')}"></i>
                                 <span class="acc-row-text">
@@ -577,13 +582,16 @@
                 <button class="acc-add" type="button"><i class="fas fa-plus"></i> הוסף מערכת</button>
                 <div class="acc-menu-foot">
                     ${server
-                        ? `${server.account.role === 'admin' ? '<button type="button" class="acc-link" data-act="admin"><i class="fas fa-users-gear"></i> ניהול משתמשים</button>' : ''}<button type="button" class="acc-link" data-act="manage"><i class="fas fa-gear"></i> ניהול חשבון ומערכות${missingPw() ? `<span class="acc-warn-badge" title="מערכות בלי סיסמה שמורה">${missingPw()}</span>` : ''}</button>
+                        ? `<button type="button" class="acc-link" data-act="vault"><i class="fas fa-table-list"></i> המערכות והסיסמאות שלי</button>${server.account.role === 'admin' ? '<button type="button" class="acc-link" data-act="admin"><i class="fas fa-users-gear"></i> ניהול משתמשים</button>' : ''}<button type="button" class="acc-link" data-act="manage"><i class="fas fa-gear"></i> ניהול חשבון ומערכות${missingPw() ? `<span class="acc-warn-badge" title="מערכות בלי סיסמה שמורה">${missingPw()}</span>` : ''}</button>
                            <button type="button" class="acc-link danger" data-act="signout"><i class="fas fa-right-from-bracket"></i> התנתק מהחשבון</button>`
                         : `<button type="button" class="acc-link" data-act="cloud"><i class="fas fa-cloud-arrow-up"></i> שמירה בחשבון - גישה מכל מכשיר</button>`}
                 </div>
             </div>`;
 
         wrap.querySelector('.acc-current').onclick = e => { e.stopPropagation(); menuOpen ? closeMenu() : openMenu(); };
+        const accSearch = wrap.querySelector('.acc-search');
+        if (accSearch) accSearch.onclick = e => e.stopPropagation();
+        bindSearch(accSearch, wrap.querySelectorAll('.acc-row'), wrap.querySelector('.acc-list'));
         wrap.querySelector('.acc-add:not(.acc-site)').onclick = e => { e.stopPropagation(); addAccount(); };
         const site = wrap.querySelector('.acc-site');
         if (site) site.onclick = e => { e.stopPropagation(); closeMenu(); window.ytmOpenYemotSite(); };
@@ -595,8 +603,39 @@
             if (b.dataset.act === 'signout') window.accountsLogoutCurrent();
             if (b.dataset.act === 'cloud') { store.del(localStorage, LOCAL_MODE_KEY); store.set(sessionStorage, 'ytm_show_gate', '1'); location.reload(); }
             if (b.dataset.act === 'manage') openManager();
+            if (b.dataset.act === 'vault') openVault();
             if (b.dataset.act === 'admin') openAdmin();
         });
+    }
+
+    // ---------- חיפוש מערכות (שם, מספר, גם בלי מקפים ובלי אפס בהתחלה) ----------
+    function searchKey(name, number) {
+        const n = String(number || '');
+        return [name || '', n, n.replace(/\D/g, ''), n.replace(/^0+/, '')].join(' ').toLowerCase();
+    }
+    function matchQuery(key, q) {
+        q = String(q || '').trim().toLowerCase();
+        if (!q) return true;
+        return q.split(/\s+/).every(w => key.includes(w) || (/\d/.test(w) && key.includes(w.replace(/\D/g, '').replace(/^0+/, ''))));
+    }
+    function bindSearch(box, items, list) {
+        if (!box) return;
+        const input = box.querySelector('input'), count = box.querySelector('.sys-count');
+        let empty = null;
+        const run = () => {
+            let shown = 0;
+            items.forEach(it => { const ok = matchQuery(it.dataset.q || '', input.value); it.hidden = !ok; if (ok) shown++; });
+            count.textContent = input.value.trim() ? shown + '/' + items.length : '';
+            if (!shown && !empty && list) { empty = document.createElement('div'); empty.className = 'acc-empty'; empty.textContent = 'לא נמצאו מערכות'; list.appendChild(empty); }
+            if (shown && empty) { empty.remove(); empty = null; }
+        };
+        input.addEventListener('input', run);
+        input.addEventListener('keydown', e => {
+            e.stopPropagation();
+            if (e.key === 'Enter') { const first = [...items].find(i => !i.hidden); const b = first && (first.matches('button') ? first : first.querySelector('.acc-pick')); if (b) b.click(); }
+            if (e.key === 'Escape' && input.value) { e.preventDefault(); input.value = ''; run(); }
+        });
+        if (window.matchMedia('(pointer:fine)').matches) setTimeout(() => input.focus(), 30);
     }
 
     function missingPw() { return server ? server.systems.filter(s => !s.hasPassword && s.authType !== 'permanent').length : 0; }
@@ -982,7 +1021,9 @@
         // מערכת מהכתובת (#/<מספר>/...) - נכנסים אליה. אחרת, כשיש כמה מערכות - בוחרים
         const route = window.ytmRoute;
         const routed = route && server.systems.some(s => s.number === route.system);
-        if (!routed && server.systems.length > 1) {
+        // "תמיד לבחור מערכת": בכניסה חדשה לאתר (לא ברענון של אותה לשונית) מציגים את מסך הבחירה
+        const askFirst = server.account.startMode === 'ask' && server.systems.length > 0 && !store.get(sessionStorage, SS_ACTIVE);
+        if (askFirst || (!routed && server.systems.length > 1)) {
             await pickSystem({ initial: true });
             if (store.get(sessionStorage, 'ytm_pick_add') === '1') { store.del(sessionStorage, 'ytm_pick_add'); addAccount(); }
             return;
@@ -1145,7 +1186,10 @@
 
                     <section class="am-section">
                         <div class="am-section-head"><h4><i class="fas fa-building"></i> המערכות שלי <span class="am-count">${server.systems.length}</span></h4></div>
-                        ${server.account.role === 'admin' ? '<button type="button" class="am-btn primary am-admin-open"><i class="fas fa-users-gear"></i><span>ניהול משתמשים (מנהל)</span></button>' : ''}
+                        <div class="am-row am-top-actions">
+                            <button type="button" class="am-btn primary am-vault-open"><i class="fas fa-table-list"></i><span>המערכות והסיסמאות - תצוגה וחיפוש</span></button>
+                            ${server.account.role === 'admin' ? '<button type="button" class="am-btn am-admin-open"><i class="fas fa-users-gear"></i><span>ניהול משתמשים (מנהל)</span></button>' : ''}
+                        </div>
                         ${missing ? `<div class="am-alert"><i class="fas fa-triangle-exclamation"></i><span>ל-${missing} מערכות אין סיסמה שמורה או טוקן קבוע, ולכן כשהחיבור שלהן פג אי אפשר לחדש אותו אוטומטית. הוסף להן סיסמה או טוקן קבוע כאן למטה.</span></div>` : ''}
                         <div class="am-systems">
                             ${server.systems.map(s => `
@@ -1188,6 +1232,15 @@
                             <div class="am-hint" data-kind="password">הסיסמה נבדקת מול ימות ונשמרת בחשבון, כדי לחדש את החיבור אוטומטית כשהוא פג.</div>
                             <div class="am-hint" data-kind="token" hidden>טוקן קבוע (מפתח גישה מ״אבטחה > ניהול מפתחות גישה״ באתר ימות) לא מתנתק. טוקן זמני עובד עד שהוא פג. סוג הטוקן מזוהה אוטומטית.</div>
                         </form>
+                    </section>
+
+                    <section class="am-section">
+                        <div class="am-section-head"><h4><i class="fas fa-door-open"></i> בכניסה לאתר</h4></div>
+                        <div class="am-choice am-start">
+                            <label><input type="radio" name="startMode" value="ask" ${a.startMode === 'ask' ? 'checked' : ''}><span><b>תמיד לבחור מערכת</b><small>בכל כניסה לאתר מוצג מסך בחירת המערכת</small></span></label>
+                            <label><input type="radio" name="startMode" value="last" ${a.startMode !== 'ask' ? 'checked' : ''}><span><b>להיכנס למערכת האחרונה</b><small>נכנסים ישר למערכת שעבדו בה בפעם הקודמת</small></span></label>
+                        </div>
+                        <div class="am-hint">רענון הדף תמיד נשאר באותה מערכת ובאותו מקום.</div>
                     </section>
 
                     <section class="am-section">
@@ -1389,6 +1442,14 @@
             };
             const adm = ov.querySelector('.am-admin-open');
             if (adm) adm.onclick = () => { close(); openAdmin(); };
+            ov.querySelector('.am-vault-open').onclick = () => { close(); openVault(); };
+            ov.querySelectorAll('.am-start input').forEach(r => r.onchange = async () => {
+                try {
+                    const res = await api('profile', 'POST', { startMode: r.value });
+                    server.account = res.account;
+                    msg(r.value === 'ask' ? 'מעכשיו בכל כניסה לאתר תוצג בחירת מערכת' : 'מעכשיו בכניסה לאתר נכנסים למערכת האחרונה', 'success');
+                } catch (e) { msg(e.message, 'error'); render(); }
+            });
 
             const pass = ov.querySelector('.am-pass');
             pass.onsubmit = e => {
@@ -1452,6 +1513,10 @@
         const acc = id ? all().find(a => a.id === id) : current();
         const toast = (m, t) => window.fmToast ? window.fmToast(m, t) : alert(m);
         if (!acc) return toast('לא נבחרה מערכת', 'error');
+        if (server) {
+            const sys = server.systems.find(x => x.number === acc.id);
+            if (sys && !sys.hasPassword) return askSitePassword(acc);
+        }
         // פותחים חלון מיד (לפני הבקשה לשרת) כדי שהדפדפן לא יחסום אותו
         const name = 'ym_site_' + Date.now();
         const w = window.open('', name);
@@ -1466,10 +1531,7 @@
             else password = store.get(sessionStorage, 'ytm_site_pw_' + acc.id);
         } catch (e) {
             if (w) w.close();
-            if (e.data && e.data.code === 'no_password') {
-                if (confirm('לא שמורה סיסמה למערכת ' + (acc.name || acc.id) + '.\nלכניסה לאתר ימות בלי הקלדה צריך לשמור את סיסמת המערכת בחשבון.\n\nלפתוח את ניהול החשבון?')) openManager();
-                return;
-            }
+            if (e.data && e.data.code === 'no_password') return askSitePassword(acc);
             return toast('לא ניתן להיכנס: ' + e.message, 'error');
         }
         if (!password) {
@@ -1491,8 +1553,162 @@
         form.remove();
     };
 
+    // אין סיסמה שמורה: חלון קטן - שומרים סיסמה ונכנסים, או סוגרים
+    function askSitePassword(acc) {
+        const old = document.getElementById('sitePwDlg');
+        if (old) old.remove();
+        const ov = document.createElement('div');
+        ov.id = 'sitePwDlg';
+        ov.className = 'modal-overlay acc-manager';
+        ov.style.display = 'flex';
+        ov.innerHTML = `
+            <form class="modal-box am-box sitepw-box" role="dialog" aria-label="שמירת סיסמה">
+                <div class="modal-header">
+                    <h3><i class="fas fa-key"></i> כניסה לאתר ימות</h3>
+                    <button class="modal-close-btn" type="button" data-x title="סגור"><i class="fas fa-times"></i></button>
+                </div>
+                <div class="modal-body am-body">
+                    <div class="sitepw-sys"><b>${esc(acc.name || acc.id)}</b> <span class="am-num">${esc(acc.id)}</span></div>
+                    <div class="am-hint" style="margin:0">לא שמורה סיסמה למערכת הזו. הזן את סיסמת המערכת - היא תישמר בחשבון, ומעכשיו הכניסה לאתר ימות תהיה בלחיצה אחת.</div>
+                    <input class="simple-input" name="pw" type="text" dir="ltr" placeholder="סיסמת המערכת" autocomplete="off" required>
+                    <div class="am-msg"></div>
+                    <div class="am-row sitepw-actions">
+                        <button class="am-btn primary" type="submit"><i class="fas fa-floppy-disk"></i><span>שמור והיכנס לאתר ימות</span></button>
+                        <button class="am-btn" type="button" data-x><span>סגור</span></button>
+                    </div>
+                </div>
+            </form>`;
+        document.body.appendChild(ov);
+        const f = ov.querySelector('form'), m = ov.querySelector('.am-msg');
+        const close = () => { ov.remove(); document.removeEventListener('keydown', onKey); };
+        const onKey = e => { if (e.key === 'Escape') close(); };
+        document.addEventListener('keydown', onKey);
+        ov.querySelectorAll('[data-x]').forEach(b => b.onclick = close);
+        setTimeout(() => f.pw.focus(), 30);
+        f.onsubmit = async e => {
+            e.preventDefault();
+            const btn = f.querySelector('[type=submit]'), oldHtml = btn.innerHTML;
+            btn.disabled = true; btn.innerHTML = '<i class="fas fa-circle-notch fa-spin"></i><span>בודק מול ימות...</span>';
+            m.className = 'am-msg'; m.textContent = '';
+            try {
+                const r = await api('systems/' + encodeURIComponent(acc.id) + '/password', 'POST', { password: f.pw.value.trim() });
+                upsertServerCache(r.system);
+                close();
+                window.ytmOpenYemotSite(acc.id);
+            } catch (err) {
+                m.className = 'am-msg error'; m.textContent = err.message;
+                btn.disabled = false; btn.innerHTML = oldHtml;
+            }
+        };
+    }
+
+    // ---------- המערכות והסיסמאות שלי: כל הפרטים מול העיניים, עם חיפוש וסינון ----------
+    async function openVault() {
+        if (!server) return;
+        closeMenu();
+        const old = document.getElementById('vaultDlg');
+        if (old) old.remove();
+        const ov = document.createElement('div');
+        ov.id = 'vaultDlg';
+        ov.className = 'modal-overlay acc-manager vault';
+        ov.style.display = 'flex';
+        ov.innerHTML = `
+            <div class="modal-box am-box vault-box" role="dialog" aria-label="המערכות והסיסמאות">
+                <div class="modal-header">
+                    <h3><i class="fas fa-table-list"></i> המערכות והסיסמאות שלי</h3>
+                    <button class="modal-close-btn" type="button" data-x title="סגור"><i class="fas fa-times"></i></button>
+                </div>
+                <div class="vault-bar">
+                    <div class="sys-search"><i class="fas fa-magnifying-glass"></i><input type="search" class="simple-input" placeholder="חיפוש: שם, מספר מערכת, סיסמה... (אפשר כמה מילים)" autocomplete="off"></div>
+                    <div class="vault-filters">
+                        <button type="button" class="vf on" data-f="all">הכל</button>
+                        <button type="button" class="vf" data-f="pw">עם סיסמה</button>
+                        <button type="button" class="vf" data-f="nopw">בלי סיסמה</button>
+                        <button type="button" class="vf" data-f="perm">עם טוקן קבוע</button>
+                        <button type="button" class="vf" data-f="expired">נדרשת התחברות</button>
+                    </div>
+                    <div class="vault-tools">
+                        <span class="vault-count"></span>
+                        <label class="vault-reveal"><input type="checkbox" checked> הצג סיסמאות</label>
+                        <button type="button" class="am-btn" data-v="copy"><i class="fas fa-copy"></i><span>העתק</span></button>
+                        <button type="button" class="am-btn" data-v="csv"><i class="fas fa-file-csv"></i><span>ייצוא לאקסל</span></button>
+                    </div>
+                </div>
+                <div class="modal-body vault-body"><div class="vault-loading"><i class="fas fa-circle-notch fa-spin"></i> טוען...</div></div>
+            </div>`;
+        document.body.appendChild(ov);
+        const close = () => { ov.remove(); document.removeEventListener('keydown', onKey); };
+        const onKey = e => { if (e.key === 'Escape' && document.activeElement !== input) close(); };
+        document.addEventListener('keydown', onKey);
+        ov.querySelectorAll('[data-x]').forEach(b => b.onclick = close);
+        const body = ov.querySelector('.vault-body'), input = ov.querySelector('.vault-bar input[type=search]');
+        const count = ov.querySelector('.vault-count'), reveal = ov.querySelector('.vault-reveal input');
+        const toast = (t, k) => window.fmToast ? window.fmToast(t, k) : null;
+        let rows = [], filter = 'all';
+        try { rows = (await api('systems/secrets')).systems; }
+        catch (e) { body.innerHTML = `<div class="acc-empty">לא ניתן לטעון: ${esc(e.message)}</div>`; return; }
+        const curId = (current() || {}).id;
+        const fmtDate = d => { if (!d) return '—'; const x = new Date(d.replace(' ', 'T') + 'Z'); return isNaN(x) ? d : x.toLocaleDateString('he-IL') + ' ' + x.toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' }); };
+        const passF = { all: () => true, pw: r => !!r.password, nopw: r => !r.password, perm: r => !!r.permToken, expired: r => r.tokenStatus === 'expired' };
+        const keyOf = r => searchKey(r.name, r.number) + ' ' + String(r.password || '').toLowerCase();
+        const visible = () => rows.filter(r => passF[filter](r) && matchQuery(keyOf(r), input.value));
+        const copyBtn = (val, title) => val ? `<button type="button" class="vault-copy" data-copy="${esc(val)}" title="${title}"><i class="fas fa-copy"></i></button>` : '';
+        function draw() {
+            const list = visible();
+            count.textContent = list.length === rows.length ? `${rows.length} מערכות` : `מציג ${list.length} מתוך ${rows.length}`;
+            const hide = !reveal.checked;
+            body.innerHTML = list.length ? `
+                <table class="vault-table">
+                    <thead><tr><th>שם</th><th>מספר מערכת</th><th>סיסמה</th><th>טוקן קבוע</th><th>מצב</th><th>שימוש אחרון</th><th></th></tr></thead>
+                    <tbody>${list.map(r => `
+                        <tr class="${r.number === curId ? 'cur' : ''}">
+                            <td data-label="שם"><b>${esc(r.name || '—')}</b>${r.number === curId ? ' <span class="am-tag cur">פעילה</span>' : ''}</td>
+                            <td data-label="מספר"><span class="vault-val" dir="ltr">${esc(r.number)}</span>${copyBtn(r.number, 'העתק מספר')}</td>
+                            <td data-label="סיסמה">${r.password ? `<span class="vault-val pw ${hide ? 'masked' : ''}" dir="ltr">${hide ? '••••••' : esc(r.password)}</span>${copyBtn(r.password, 'העתק סיסמה')}` : '<span class="am-tag warn">אין סיסמה</span>'}</td>
+                            <td data-label="טוקן קבוע">${r.permToken ? `<span class="vault-val tok" dir="ltr" title="${hide ? '' : esc(r.permToken)}">${hide ? '••••' + esc(r.permToken.slice(-4)) : esc(r.permToken.slice(0, 6)) + '…' + esc(r.permToken.slice(-6))}</span>${copyBtn(r.permToken, 'העתק טוקן קבוע')}` : '<span class="vault-none">—</span>'}</td>
+                            <td data-label="מצב">${r.tokenStatus === 'expired' ? (r.password || r.permToken ? '<span class="am-tag warn">יתחבר מחדש</span>' : '<span class="am-tag bad">נדרשת התחברות</span>') : '<span class="am-tag ok">מחובר</span>'}</td>
+                            <td data-label="שימוש אחרון" class="vault-date">${fmtDate(r.lastUsedAt)}</td>
+                            <td class="vault-acts">
+                                ${r.number !== curId ? `<button type="button" class="am-btn" data-go="${esc(r.number)}" title="מעבר למערכת"><i class="fas fa-right-to-bracket"></i><span>כניסה</span></button>` : ''}
+                                <button type="button" class="am-btn" data-site="${esc(r.number)}" title="כניסה לאתר ימות"><i class="fas fa-arrow-up-right-from-square"></i><span>אתר ימות</span></button>
+                            </td>
+                        </tr>`).join('')}
+                    </tbody>
+                </table>` : '<div class="acc-empty">לא נמצאו מערכות</div>';
+            body.querySelectorAll('[data-copy]').forEach(b => b.onclick = () => copyText(b.dataset.copy, b));
+            body.querySelectorAll('[data-go]').forEach(b => b.onclick = () => { close(); switchTo(b.dataset.go); });
+            body.querySelectorAll('[data-site]').forEach(b => b.onclick = () => window.ytmOpenYemotSite(b.dataset.site));
+        }
+        async function copyText(t, btn) {
+            try { await navigator.clipboard.writeText(t); }
+            catch (e) { const ta = document.createElement('textarea'); ta.value = t; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); }
+            if (btn) { btn.classList.add('done'); btn.innerHTML = '<i class="fas fa-check"></i>'; setTimeout(() => { if (btn.isConnected) { btn.classList.remove('done'); btn.innerHTML = '<i class="fas fa-copy"></i>'; } }, 1200); }
+            else toast('הועתק', 'success');
+        }
+        input.addEventListener('input', draw);
+        reveal.onchange = draw;
+        ov.querySelectorAll('.vf').forEach(b => b.onclick = () => { filter = b.dataset.f; ov.querySelectorAll('.vf').forEach(x => x.classList.toggle('on', x === b)); draw(); });
+        ov.querySelector('[data-v="copy"]').onclick = () => {
+            const list = visible();
+            copyText(list.map(r => [r.name || '', r.number, r.password || '', r.permToken || ''].join('\t')).join('\n'));
+            toast(`הועתקו ${list.length} מערכות (שם, מספר, סיסמה, טוקן קבוע)`, 'success');
+        };
+        ov.querySelector('[data-v="csv"]').onclick = () => {
+            const q = v => '"' + String(v || '').replace(/"/g, '""') + '"';
+            const csv = '\ufeff' + [['שם', 'מספר מערכת', 'סיסמה', 'טוקן קבוע', 'מצב', 'שימוש אחרון'].map(q).join(',')]
+                .concat(visible().map(r => [r.name, r.number, r.password, r.permToken, r.tokenStatus === 'expired' ? 'פג' : 'מחובר', r.lastUsedAt].map(q).join(','))).join('\r\n');
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+            a.download = 'systems.csv';
+            document.body.appendChild(a); a.click(); a.remove();
+            setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+        };
+        draw();
+        if (window.matchMedia('(pointer:fine)').matches) input.focus();
+    }
+
     window.accountsApi = api;
     window.accountsImpersonate = impersonate;
     window.accountsMe = () => server && server.account;
-    window.accounts = { openManager, openAdmin, all, current, switchTo, addAccount, removeAccount, renderSwitcher, reloginCurrent, isServer, pickSystem };
+    window.accounts = { openManager, openVault, openAdmin, all, current, switchTo, addAccount, removeAccount, renderSwitcher, reloginCurrent, isServer, pickSystem };
 })();

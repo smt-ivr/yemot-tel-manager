@@ -89,6 +89,7 @@ function publicAccount(a) {
         email: a.email || null, emailVerified: !!a.email_verified,
         googleEmail: a.google_email || null, hasPassword: !!a.password,
         role: a.role || 'user', status: a.status || 'active',
+        startMode: a.start_mode === 'ask' ? 'ask' : 'last',
     };
 }
 
@@ -483,6 +484,14 @@ export async function handleApi(request, env, path) {
         }
     }
 
+    // כל המערכות עם הסיסמאות והטוקנים הקבועים - למסך "המערכות והסיסמאות שלי"
+    if (path === '/api/systems/secrets' && method === 'GET') {
+        const { results } = await env.DB.prepare(
+            'SELECT * FROM ytm_systems WHERE account_id = ? ORDER BY sort_order, id'
+        ).bind(acc.id).all();
+        return json({ ok: true, systems: results.map(r => ({ ...publicSystem(r), password: r.password || '', permToken: r.perm_token || '', lastUsedAt: r.last_used_at, createdAt: r.created_at })) });
+    }
+
     if (path === '/api/me' && method === 'GET') {
         return json({ ok: true, account: publicAccount(acc), systems: await listSystems(env, acc.id) });
     }
@@ -507,8 +516,9 @@ export async function handleApi(request, env, path) {
             if (!phone) return fail('יש להזין מספר טלפון תקין');
             if (await phoneTaken(env, phone, acc.id)) return fail('מספר הטלפון כבר רשום בחשבון אחר', 409);
         }
-        await env.DB.prepare('UPDATE ytm_accounts SET display_name = ?, phone = ? WHERE id = ?').bind(displayName, phone, acc.id).run();
-        return json({ ok: true, account: publicAccount({ ...acc, display_name: displayName, phone }) });
+        const startMode = b.startMode === undefined ? (acc.start_mode || 'last') : (b.startMode === 'ask' ? 'ask' : 'last');
+        await env.DB.prepare('UPDATE ytm_accounts SET display_name = ?, phone = ?, start_mode = ? WHERE id = ?').bind(displayName, phone, startMode, acc.id).run();
+        return json({ ok: true, account: publicAccount({ ...acc, display_name: displayName, phone, start_mode: startMode }) });
     }
 
     // שינוי מייל: הכתובת מתעדכנת רק אחרי לחיצה על הקישור שנשלח אליה
