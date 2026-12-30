@@ -556,6 +556,7 @@
                     <label class="tz-radio"><input type="radio" name="ttrg" value="phones"><span><b>למספרים שאקליד</b><small>לא משנה את רשימת התפוצה</small></span></label>
                 </div>
                 <div data-phones hidden><label class="tz-lbl">מספרי טלפון<small>מספר בכל שורה, או מופרדים ברווח / פסיק. אפשר להדביק רשימה</small><textarea class="fm-textarea" rows="5" dir="ltr" data-ph placeholder="0501234567&#10;0521234567"></textarea></label></div>
+                ${window.ytmTzSched.html()}
                 <label class="tz-lbl">זיהוי יוצא<select class="fm-input" data-cid>${cidOpts.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join('')}<option value="RAND">זיהוי אקראי (רק למספר אחד)</option></select></label>
                 <details class="tz-adv"><summary>אפשרויות מתקדמות</summary>
                     <label class="tz-lbl">משך הצינתוק בשניות (1-16, לא חובה)<input class="fm-input" dir="ltr" inputmode="decimal" data-timeout placeholder="ברירת מחדל"></label>
@@ -588,7 +589,30 @@
         m.$('[data-answer]').onchange = () => { m.$('[data-goto-wrap]').hidden = !m.$('[data-answer]').checked; };
         est();
         const go = m.$('[data-go]');
+        // תזמון דרך מערכת המשימות של ימות: לרשימת התפוצה של הקמפיין, לפעילים בלבד
+        const sched = window.ytmTzSched.bind(m.el, () => schedSync());
+        const schedSync = () => {
+            go.innerHTML = sched.on ? '<i class="fas fa-clock"></i> תזמן צינתוק' : '<i class="fas fa-bell"></i> שלח צינתוק';
+            if (!sched.on) return;
+            if (trg() !== 'active') sched.note('<i class="fas fa-triangle-exclamation"></i> ימות מאפשרים לתזמן צינתוק רק לרשימה, לפעילים בלבד. בחרו "פעילים בלבד", או שלחו עכשיו.', true);
+            else sched.note(`<i class="fas fa-circle-info"></i> תיווצר משימה מתוזמנת בימות: בכל מועד יישלח צינתוק לפעילים ברשימה של "${esc(tplName(cur()))}" (0.1 יחידה למספר). משך הצינתוק ומעבר בהקשה לא חלים על צינתוק מתוזמן.`);
+        };
+        m.el.addEventListener('change', () => { if (sched.on) schedSync(); });
         go.onclick = () => Y().busy(go, async () => {
+            if (sched.on) {
+                const x = cur();
+                if (trg() !== 'active') throw new Error('ימות מאפשרים לתזמן צינתוק רק לרשימה, לפעילים בלבד');
+                const cid = m.$('[data-cid]').value;
+                if (cid === 'RAND') throw new Error('אי אפשר לתזמן צינתוק מזיהוי אקראי');
+                const when = sched.read();
+                const n = count(x).active;
+                if (!await Y().confirm(`לתזמן צינתוק לרשימה של "${tplName(x)}" ${when.label}?\nבכל מועד: ${n} פעילים, כ-${(n * 0.1).toFixed(1)} יחידות.`, 'תזמן', false, 'אישור תזמון')) return;
+                const r = await window.ytmTzSched.create([{ typeList: 'tpl', toList: String(x.templateId), name: 'קמפיין ' + tplName(x) }], sched, cid);
+                const res = m.$('.tz-result');
+                res.hidden = false; res.className = 'tz-result ok';
+                res.innerHTML = `<div class="tz-result-head"><i class="fas fa-circle-check"></i> הצינתוק תוזמן ${esc(r.label)}</div><div>אפשר לראות ולמחוק בלשונית "מתוזמנים".</div>`;
+                return;
+            }
             const x = cur(), k = trg(), params = {};
             const cid = m.$('[data-cid]').value;
             if (cid) params.callerId = cid;
@@ -919,6 +943,13 @@
                 <td class="nm-row-act">${s.pending ? `<button class="am-btn danger" data-del="${esc(s.schedId)}"><i class="fas fa-trash"></i><span>ביטול</span></button>` : ''}${s.campaignId ? `<button class="am-btn" data-open="${esc(s.campaignId)}"><i class="fas fa-chart-simple"></i><span>דוח</span></button>` : ''}</td></tr>`).join('')}
             </tbody></table></div>` : `<div class="tz-empty small"><i class="fas fa-calendar-xmark"></i><b>${schedType === 'PENDING' ? 'אין קמפיינים מתוזמנים' : 'אין קמפיינים להצגה'}</b></div>`;
         box.querySelectorAll('[data-open]').forEach(b => b.onclick = () => showStatus(b.dataset.open));
+        if (schedType === 'PENDING') {
+            const tz = document.createElement('div');
+            tz.className = 'tzs-camp';
+            tz.innerHTML = '<h4 class="tzs-title"><i class="fas fa-bell"></i> צינתוקים מתוזמנים</h4><div data-tzs-list></div>';
+            box.appendChild(tz);
+            window.ytmTzSched.manage(tz.querySelector('[data-tzs-list]'), { onlyTzintuk: true });
+        }
         box.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
             if (!await Y().confirm('לבטל את הקמפיין המתוזמן?', 'ביטול התזמון', true)) return;
             Y().busy(b, async () => { await Y().call('DeleteScheduledCampaign', { schedId: b.dataset.del }); Y().toast('התזמון בוטל'); showSched(); });

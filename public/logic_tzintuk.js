@@ -74,6 +74,7 @@
             <div class="tz-title"><i class="fas fa-bell"></i><div><h3>צינתוקים חינמיים</h3><small>שליחת צינתוק לרשימה שהמאזינים נרשמו אליה - ללא עלות יחידות</small></div></div>
             <div class="tz-head-actions">${extra || ''}
                 <button class="am-btn primary" data-tz="send"><i class="fas fa-paper-plane"></i><span>שליחת צינתוק</span></button>
+                <button class="am-btn" data-tz="sched"><i class="fas fa-clock"></i><span>מתוזמנים</span></button>
                 <button class="am-btn" data-tz="setup"><i class="fas fa-wand-magic-sparkles"></i><span>הקמת שלוחה</span></button>
                 <button class="am-btn" data-tz="reload" title="רענון"><i class="fas fa-rotate"></i></button>
             </div>
@@ -138,6 +139,7 @@
             if (a === 'reload') return state.view === 'lists' ? loadLists() : (state.view === 'members' ? showMembers(state.list) : showLog(state.list));
             if (a === 'send') return sendDialog(state.view === 'lists' ? [] : [state.list]);
             if (a === 'setup') return setupDialog();
+            if (a === 'sched') return window.ytmTzSched.manageDialog();
             if (a === 'back') { state.view = 'lists'; return state.loaded ? renderLists() : loadLists(); }
         });
     }
@@ -394,6 +396,7 @@
                         <textarea class="fm-textarea" dir="ltr" data-phones rows="4" placeholder="0501234567&#10;0527654321"></textarea>
                         <div class="tz-sum warn" data-psum></div>
                     </div>
+                    ${window.ytmTzSched.html()}
                     <div class="tz-caller">
                         <label class="tz-lbl">זיהוי יוצא <b class="tz-req">— חובה לבחור. מי שיחזיר צלצול יגיע למספר הזה</b></label>
                         <div class="tz-caller-opts" data-callers><span class="tz-muted"><i class="fas fa-circle-notch fa-spin"></i> טוען זיהויים מאושרים...</span></div>
@@ -422,6 +425,19 @@
         const checked = () => Array.from(ov.querySelectorAll('.tz-pick input:checked')).map(i => i.value);
         const target = () => { const r = ov.querySelector('input[name=tzt]:checked'); return r ? r.value : 'active'; };
         const phonesList = () => Array.from(new Set(($('[data-phones]').value || '').split(/[\s,;:]+/).map(p => p.replace(/[^\d+*]/g, '')).filter(Boolean)));
+        // תזמון דרך מערכת המשימות של ימות: לרשימות צינתוקים, לפעילים בלבד
+        const sched = window.ytmTzSched.bind(ov, () => schedSync());
+        const schedOk = () => mode === 'lists' && target() === 'active';
+        function schedSync() {
+            const btn = $('[data-go]');
+            btn.innerHTML = sched.on ? '<i class="fas fa-clock"></i> תזמן צינתוק' : '<i class="fas fa-paper-plane"></i> שלח צינתוק';
+            if (!sched.on) return;
+            const n = checked().length;
+            if (!schedOk()) sched.note('<i class="fas fa-triangle-exclamation"></i> ימות מאפשרים לתזמן צינתוק רק לרשימת צינתוקים, לפעילים בלבד. בחרו "לרשימות צינתוקים" ו"פעילים בלבד", או שלחו עכשיו.', true);
+            else sched.note(`<i class="fas fa-circle-info"></i> ${n > 1 ? `ייווצרו ${n} משימות מתוזמנות בימות, אחת לכל רשימה.` : 'תיווצר משימה מתוזמנת בימות.'} הצינתוק יישלח חינם לפעילים ברשימה בכל מועד. משך הצינתוק ומעבר בהקשה (באפשרויות הנוספות) לא חלים על צינתוק מתוזמן.`);
+        }
+        ov.addEventListener('change', () => { if (sched.on) schedSync(); });
+        ov.addEventListener('click', e => { if (e.target.closest('[data-mode]') && sched.on) setTimeout(schedSync, 0); });
 
         // זיהויים מאושרים
         approvedCallerIds().then(ids => {
@@ -487,7 +503,37 @@
         });
         summary();
 
+        async function scheduleNow() {
+            if (!schedOk()) return toast('ימות מאפשרים לתזמן צינתוק רק לרשימת צינתוקים, לפעילים בלבד', 'error');
+            const sel = checked();
+            if (!sel.length) return toast('יש לבחור לפחות רשימה אחת', 'error');
+            if (!ov.querySelector('input[name=cid]:checked')) return toast('יש לבחור מאיזה זיהוי לשלוח — מי שיחזיר צלצול יגיע למספר הזה', 'error');
+            const caller = callerVal();
+            if (ov.querySelector('input[name=cid][value=__other]:checked') && !caller) return toast('יש להזין מספר זיהוי', 'error');
+            if (caller.toUpperCase() === 'RAND') return toast('אי אפשר לתזמן צינתוק מזיהוי אקראי', 'error');
+            let when;
+            try { when = sched.read(); } catch (e) { return toast(e.message, 'error'); }
+            const listTxt = sel.length === 1 ? `לרשימה "${sel[0]}"` : `ל-${sel.length} רשימות (${sel.join(', ')})`;
+            if (!(await confirmDlg(`לתזמן צינתוק ${listTxt} ${when.label}?\nהצינתוק יישלח לפעילים ברשימה, ללא עלות.`, 'תזמן', false, 'אישור תזמון'))) return;
+            const btn = $('[data-go]');
+            btn.disabled = true;
+            btn.innerHTML = '<i class="fas fa-circle-notch fa-spin"></i> מתזמן...';
+            const res = $('.tz-result');
+            try {
+                const r = await window.ytmTzSched.create(sel.map(n => ({ typeList: 'tzl', toList: n, name: `רשימה ${n}` })), sched, caller && caller !== '__main' ? caller : '');
+                res.hidden = false; res.className = 'tz-result ok';
+                res.innerHTML = `<div class="tz-result-head"><i class="fas fa-circle-check"></i> הצינתוק תוזמן ${esc(r.label)}</div>
+                    <div>${r.count > 1 ? `נוצרו ${r.count} משימות` : 'נוצרה משימה'} במערכת המשימות של ימות. אפשר לראות ולמחוק ב"מתוזמנים".</div>
+                    <button type="button" class="am-btn" data-open-sched><i class="fas fa-clock"></i><span>לצינתוקים המתוזמנים</span></button>`;
+                res.querySelector('[data-open-sched]').onclick = () => { close(); window.ytmTzSched.manageDialog(); };
+            } catch (e) {
+                res.hidden = false; res.className = 'tz-result error';
+                res.innerHTML = `<i class="fas fa-triangle-exclamation"></i> התזמון נכשל: ${esc(e.message)}`;
+            } finally { btn.disabled = false; btn.innerHTML = '<i class="fas fa-clock"></i> תזמן צינתוק'; }
+        }
+
         $('[data-go]').onclick = async () => {
+            if (sched.on) return scheduleNow();
             const params = {};
             const caller = callerVal();
             const isRand = caller.toUpperCase() === 'RAND';
@@ -528,6 +574,8 @@
             } else {
                 const ph = phonesList();
                 if (!ph.length) return toast('יש להזין מספרי טלפון', 'error');
+                const bad = ph.filter(x => x.replace(/\D/g, '').length < 9);
+                if (bad.length) return toast(`מספר לא תקין (חסרות ספרות): ${bad.slice(0, 5).join(', ')}. מספר טלפון צריך להכיל לפחות 9 ספרות`, 'error');
                 if (isRand && ph.length > 1) return toast('זיהוי אקראי אפשרי רק בשליחה למספר אחד', 'error');
                 params.phones = ph.join(':');
                 sentTo = ph;

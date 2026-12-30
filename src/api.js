@@ -537,7 +537,7 @@ export async function handleApi(request, env, path) {
         const number = str(b.number, 30);
         if (!number) return fail('חסר מספר מערכת');
         const password = typeof b.password === 'string' && b.password ? pass(b.password) : null;
-        const token = typeof b.token === 'string' ? b.token.slice(0, 500) : null;
+        const token = typeof b.token === 'string' ? b.token.trim().slice(0, 500) : null;
         let authType = password ? 'password' : null;
         if (!password && token) {
             const known = await env.DB.prepare('SELECT password, perm_token FROM ytm_systems WHERE account_id = ? AND system_number = ?').bind(acc.id, number).first();

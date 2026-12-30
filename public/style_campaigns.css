@@ -143,3 +143,30 @@ td.nm-row-act > * { margin-right: 4px; }
     .tz-stats b { font-size: 1.2rem !important; }
     .tz-head-actions [data-c=reload], .tz-head-actions .am-btn:has(> i.fa-rotate:only-child) { flex: 0 0 44px !important; }
 }
+
+/* ===== תזמון צינתוק (משימות ימות) ===== */
+.tzs { margin: 10px 0; }
+.tzs-when { display: flex; }
+.tzs-when button { flex: 1; }
+.tzs-box { margin-top: 10px; border: 1px solid #bfdbfe; background: #f8fbff; border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+.tzs-box[hidden] { display: none; }
+.tzs-kinds { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 6px; }
+.tzs-kinds .tz-radio { margin: 0; }
+.tzs-row { display: flex; gap: 10px; flex-wrap: wrap; }
+.tzs-row .tz-lbl { flex: 1 1 160px; margin: 0; }
+.tzs-days { display: flex; gap: 6px; flex-wrap: wrap; }
+.tzs-days[hidden] { display: none; }
+.tzs-day input { display: none; }
+.tzs-day span { display: inline-flex; align-items: center; justify-content: center; width: 38px; height: 34px; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; cursor: pointer; font-weight: 600; color: #334155; }
+.tzs-day input:checked + span { background: #2563eb; border-color: #2563eb; color: #fff; }
+.tzs-note { font-size: 0.8rem; color: #1e40af; line-height: 1.5; }
+.tzs-note:empty { display: none; }
+.tzs-note.warn { color: #92400e; background: #fffbeb; border: 1px solid #fde68a; padding: 6px 8px; border-radius: 6px; }
+.tzs-more { margin: 0; }
+.tzs-head { font-size: 0.82rem; color: #475569; margin-bottom: 8px; }
+.tzs-ic { color: #2563eb; }
+.tzs-next { white-space: nowrap; }
+.tzs-camp { margin-top: 18px; }
+.tzs-title { margin: 0 0 8px; font-size: 0.95rem; color: #0f172a; display: flex; gap: 8px; align-items: center; }
+.tzs-title i { color: #2563eb; }
+.tz-result .am-btn { margin-top: 8px; }
